@@ -11,7 +11,9 @@ if (!url) {
   process.exit(1);
 }
 if (process.env.APP_ENV === 'production') {
-  console.error('Refusing to seed demo tenants in production. Plans can be managed from the admin console.');
+  console.error(
+    'Refusing to seed demo tenants in production. The release job (scripts/release.ts) installs the plan catalogue.',
+  );
   process.exit(1);
 }
 const { db, close } = createDb(url, { max: 1 });

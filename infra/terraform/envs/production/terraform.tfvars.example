@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars (git-ignored). Every value here is a placeholder to replace.
+project_id        = "REPLACE-gcp-project-production"
+app_domain        = "REPLACE.app.example.com"
+api_domain        = "REPLACE.api.example.com"
+widget_domain     = "REPLACE.widget.example.com"
+alert_email       = "REPLACE-oncall@example.com"
+github_repository = "Vishnu-Kumar-Socialbeat/socialbot-ai"
+email_from        = "SocialBot AI <REPLACE-no-reply@example.com>"
+smtp_host         = "REPLACE-smtp.example.com"
+
+# Turn on only after the matching Secret Manager versions exist (terraform output operator_secrets).
+ai_enabled         = false
+ai_chat_model      = ""
+ai_embedding_model = ""
+payments_enabled   = false

@@ -5,6 +5,8 @@
 1. They sign up and verify their email.
 2. An operator with database owner access runs
    `MIGRATION_DATABASE_URL=... pnpm --filter @socialbot/db platform-role <email> <platform_admin|finance|support>`.
+   On Google Cloud (private database), run it through the migrate job instead:
+   `gcloud run jobs execute socialbot-<env>-migrate --region asia-south1 --wait --args=scripts/platform-role.ts,<email>,<role>`.
 3. On first visit to `/admin` they set up an authenticator app. Every new session asks for a code (valid 12 h).
 
 **Remove access**: same command with role `none`. Their sessions lose admin access immediately.

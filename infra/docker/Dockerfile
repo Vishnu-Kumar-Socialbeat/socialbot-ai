@@ -16,6 +16,13 @@ WORKDIR /repo
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
 
 FROM base AS build
+# Public origins are compiled into the web app (NEXT_PUBLIC_*) and the widget loader, so images are built
+# per environment. The deploy workflow passes them from GitHub environment variables.
+ARG NEXT_PUBLIC_SITE_URL
+ARG NEXT_PUBLIC_API_ORIGIN
+ARG NEXT_PUBLIC_WIDGET_ORIGIN
+ARG NEXT_PUBLIC_SALES_EMAIL
+ARG WIDGET_API_ORIGIN
 COPY . .
 RUN --mount=type=secret,id=ca --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 RUN pnpm turbo build --filter=@socialbot/api... --filter=@socialbot/web... --filter=@socialbot/widget...
@@ -26,8 +33,10 @@ FROM build AS tools
 ENV NODE_EXTRA_CA_CERTS=
 WORKDIR /repo/packages/db
 USER node
-# Default: apply migrations. Operator script: ["./node_modules/.bin/tsx", "scripts/platform-role.ts", "<email>", "<role>"]
-CMD ["./node_modules/.bin/tsx", "scripts/migrate.ts"]
+# Default: release step (migrations + plan catalogue). Other commands:
+#   ["./node_modules/.bin/tsx", "scripts/bootstrap.ts"]                          roles and database
+#   ["./node_modules/.bin/tsx", "scripts/platform-role.ts", "<email>", "<role>"]  grant a platform role
+CMD ["./node_modules/.bin/tsx", "scripts/release.ts"]
 
 FROM ${NODE_IMAGE} AS api
 ENV NODE_ENV=production NODE_EXTRA_CA_CERTS=

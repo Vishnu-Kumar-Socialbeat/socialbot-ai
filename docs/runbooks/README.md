@@ -13,6 +13,6 @@ environment's variables loaded (`set -a; . ./.env; set +a`), unless the step say
 | [payments.md](payments.md)           | Payments, webhooks or subscription states look wrong                                |
 | [access.md](access.md)               | Granting or removing platform staff, suspending a workspace, lost authenticator     |
 | [secrets.md](secrets.md)             | A key leaked or must be rotated                                                     |
+| [deploy.md](deploy.md)               | First-time environment setup, deploying, rolling back, restoring the database       |
 
-Backup/restore and deploy/rollback runbooks are added with the infrastructure milestone (M5c/M5d) and are only
-valid once they have been rehearsed on staging.
+deploy.md is written but not yet rehearsed: treat it as a draft until it has been run on staging (M5d).

@@ -1,0 +1,118 @@
+# Manual deploy to staging or production on Google Cloud. Never runs automatically.
+#
+# Safety:
+# - Runs only when started by hand (workflow_dispatch) and only from main.
+# - Each job runs in the GitHub environment named like the target. Google accepts this workflow's identity
+#   only from that environment (Workload Identity Federation condition in infra/terraform), so production
+#   deploys need the reviewers configured on the "production" environment.
+# - No long-lived keys: GitHub OIDC -> Workload Identity Federation -> deployer service account.
+#
+# Each environment needs these GitHub environment variables (values from `terraform output`):
+#   GCP_PROJECT_ID, GCP_REGION, GAR_REPOSITORY, GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_DEPLOY_SERVICE_ACCOUNT,
+#   NAME_PREFIX (socialbot-staging | socialbot-production), APP_ORIGIN, API_ORIGIN, WIDGET_ORIGIN,
+#   SALES_EMAIL (optional)
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.sha }}
+      REGION: ${{ vars.GCP_REGION }}
+      REPO: ${{ vars.GAR_REPOSITORY }}
+      PREFIX: ${{ vars.NAME_PREFIX }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check configuration
+        run: |
+          for v in GCP_PROJECT_ID GCP_REGION GAR_REPOSITORY GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT NAME_PREFIX APP_ORIGIN API_ORIGIN WIDGET_ORIGIN; do
+            if [ -z "$(printenv "VAR_$v")" ]; then echo "::error::GitHub environment variable $v is not set"; missing=1; fi
+          done
+          [ -z "$missing" ]
+        env:
+          VAR_GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          VAR_GCP_REGION: ${{ vars.GCP_REGION }}
+          VAR_GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY }}
+          VAR_GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          VAR_GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          VAR_NAME_PREFIX: ${{ vars.NAME_PREFIX }}
+          VAR_APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          VAR_API_ORIGIN: ${{ vars.API_ORIGIN }}
+          VAR_WIDGET_ORIGIN: ${{ vars.WIDGET_ORIGIN }}
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push images
+        env:
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+          WIDGET_ORIGIN: ${{ vars.WIDGET_ORIGIN }}
+          SALES_EMAIL: ${{ vars.SALES_EMAIL }}
+        run: |
+          for target in api worker web widget tools; do
+            docker build -f infra/docker/Dockerfile --target "$target" \
+              --build-arg NEXT_PUBLIC_SITE_URL="$APP_ORIGIN" \
+              --build-arg NEXT_PUBLIC_API_ORIGIN="$API_ORIGIN" \
+              --build-arg NEXT_PUBLIC_WIDGET_ORIGIN="$WIDGET_ORIGIN" \
+              --build-arg NEXT_PUBLIC_SALES_EMAIL="$SALES_EMAIL" \
+              --build-arg WIDGET_API_ORIGIN="$API_ORIGIN" \
+              -t "$REPO/$target:$TAG" .
+            docker push "$REPO/$target:$TAG"
+          done
+
+      # Migrations run before the new code, so every migration must work with the running (previous) release.
+      - name: Release step (migrations + plan catalogue)
+        run: |
+          gcloud run jobs update "$PREFIX-migrate" --region "$REGION" --image "$REPO/tools:$TAG" --quiet
+          gcloud run jobs update "$PREFIX-db-bootstrap" --region "$REGION" --image "$REPO/tools:$TAG" --quiet
+          gcloud run jobs execute "$PREFIX-migrate" --region "$REGION" --wait
+
+      - name: Deploy API, worker, web and widget
+        run: |
+          gcloud run deploy "$PREFIX-api" --region "$REGION" --container api --image "$REPO/api:$TAG" --quiet
+          gcloud run worker-pools deploy "$PREFIX-worker" --region "$REGION" --container worker --image "$REPO/worker:$TAG" --quiet
+          gcloud run deploy "$PREFIX-web" --region "$REGION" --image "$REPO/web:$TAG" --quiet
+          gcloud run deploy "$PREFIX-widget" --region "$REGION" --image "$REPO/widget:$TAG" --quiet
+
+      - name: Smoke test
+        env:
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+          WIDGET_ORIGIN: ${{ vars.WIDGET_ORIGIN }}
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$API_ORIGIN/v1/health/ready"
+          curl -fsS -o /dev/null --retry 5 --retry-delay 6 --retry-all-errors "$APP_ORIGIN/"
+          curl -fsS -o /dev/null --retry 5 --retry-delay 6 --retry-all-errors "$WIDGET_ORIGIN/loader.js"
+
+      - name: Summary
+        run: echo "Deployed $TAG to ${{ inputs.environment }}. Roll back with docs/runbooks/deploy.md." >> "$GITHUB_STEP_SUMMARY"

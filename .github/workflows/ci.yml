@@ -51,3 +51,25 @@ jobs:
       - name: Dependency audit (high and critical)
         run: pnpm audit --audit-level high
         continue-on-error: true
+
+  infra:
+    # Checks the Terraform and deploy workflow offline. Nothing here touches a cloud account.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive infra/terraform
+      - name: Validate environments
+        run: |
+          for e in staging production; do
+            terraform -chdir=infra/terraform/envs/$e init -backend=false -input=false
+            terraform -chdir=infra/terraform/envs/$e validate
+          done
+      - name: Plan tests (mocked Google provider)
+        run: |
+          terraform -chdir=infra/terraform/modules/socialbot init -backend=false -input=false
+          terraform -chdir=infra/terraform/modules/socialbot test
