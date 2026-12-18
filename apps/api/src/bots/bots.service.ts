@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { DB, REDIS } from '../infra/tokens.js';
 import { EntitlementsService } from '../tenants/entitlements.service.js';
+import { AssetsService } from './assets.service.js';
 
 /** Defaults for a new assistant. Brand-specific wording is written by the customer in the studio (M3). */
 export const DEFAULT_BOT_CONFIG = {
@@ -45,6 +46,7 @@ export class BotsService {
     @Inject(DB) private readonly dbh: DbHandle,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly ents: EntitlementsService,
+    private readonly assets: AssetsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -209,6 +211,10 @@ export class BotsService {
       await this.botRow(tx, a.tenant!.id, botId);
       const draft = await this.draftRow(tx, a.tenant!.id, botId);
       const cur = completeConfig(draft.config);
+      if (patch.appearance?.logoAssetId)
+        await this.assets.assertUsable(tx, a.tenant!.id, botId, patch.appearance.logoAssetId, 'logo');
+      if (patch.appearance?.avatarAssetId)
+        await this.assets.assertUsable(tx, a.tenant!.id, botId, patch.appearance.avatarAssetId, 'avatar');
       const next = completeConfig({
         ai: { ...cur.ai, ...(patch.ai ?? {}) },
         appearance: {

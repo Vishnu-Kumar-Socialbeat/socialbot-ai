@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assetUrl,
+  isAppearance,
   contrast,
   parseFrameMessage,
   parseParentMessage,
@@ -73,5 +75,18 @@ describe('theme', () => {
   it('computes WCAG contrast', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 0);
     expect(contrast('#2563eb', '#ffffff')).toBeGreaterThan(4.5);
+  });
+});
+
+describe('asset urls', () => {
+  it('builds only validated public image urls', () => {
+    const id = '3f2b8c1e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
+    expect(assetUrl('https://api.example', 'bot_abcdefgh12', id)).toBe(
+      `https://api.example/v1/widget/assets/bot_abcdefgh12/${id}`,
+    );
+    expect(assetUrl('https://api.example', 'bot_abcdefgh12', '../../etc')).toBeNull();
+    expect(assetUrl('https://api.example', 'bot_abcdefgh12', null)).toBeNull();
+    expect(isAppearance({ ...appearance, logoAssetId: 'javascript:alert(1)' })).toBe(false);
+    expect(isAppearance({ ...appearance, logoAssetId: id, avatarAssetId: null })).toBe(true);
   });
 });

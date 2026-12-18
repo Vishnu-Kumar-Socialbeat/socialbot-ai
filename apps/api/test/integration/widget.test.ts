@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import sharp from 'sharp';
 import { sql } from 'drizzle-orm';
 import type { ChatEvent, ChatProvider, ChatRequest } from '../../src/ai/chat.js';
 import type { DomainProbe, VerificationResult } from '../../src/domains/verifier.js';
@@ -398,5 +399,77 @@ describe('proactive triggers', () => {
 
     await b.csrf(b.agent.delete(`/v1/bots/${b.bot.id}/triggers/${draft.id}`)).expect(200);
     expect((await cfg()).triggers).toEqual([]);
+  });
+});
+
+describe('logo and avatar images', () => {
+  const img = (w: number, h: number, fmt: 'png' | 'jpeg' = 'png') =>
+    sharp({ create: { width: w, height: h, channels: 3, background: '#0f766e' } })
+      .withExif({ IFD0: { Artist: 'Private Person', Copyright: 'secret-gps-like-data' } })
+      .toFormat(fmt)
+      .toBuffer();
+
+  it('re-encodes uploads, strips metadata, validates references and serves them publicly once live', async () => {
+    const o = await liveBot('img.example.in');
+    const up = (kind: string, data: Buffer, name: string) =>
+      o
+        .csrf(o.agent.post(`/v1/bots/${o.bot.id}/assets`))
+        .field('kind', kind)
+        .attach('file', data, name);
+
+    await up(
+      'logo',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      'x.svg',
+    ).expect(422);
+    await up('logo', Buffer.from('not really an image'), 'x.png').expect(422);
+    await up('avatar', await img(10, 10), 'tiny.png').expect(422);
+    await up('banner', await img(100, 100), 'a.png').expect(422);
+
+    const jpeg = await img(800, 600, 'jpeg');
+    expect((await sharp(jpeg).metadata()).exif).toBeDefined();
+    const avatar = (await up('avatar', jpeg, 'me.jpg').expect(201)).body;
+    expect(avatar).toMatchObject({ kind: 'avatar' });
+
+    const preview = await o.agent.get(`/v1/bots/${o.bot.id}/assets/${avatar.id}`).buffer(true).expect(200);
+    expect(preview.headers['content-type']).toBe('image/webp');
+    expect(preview.headers['x-content-type-options']).toBe('nosniff');
+    const meta = await sharp(preview.body as Buffer).metadata();
+    expect(meta).toMatchObject({ format: 'webp', width: 256, height: 256 });
+    expect(meta.exif).toBeUndefined();
+    expect((preview.body as Buffer).includes(Buffer.from('Private Person'))).toBe(false);
+
+    // Draft may only reference this bot's clean images of the right kind.
+    await o
+      .csrf(o.agent.patch(`/v1/bots/${o.bot.id}/draft`))
+      .send({ appearance: { logoAssetId: avatar.id } })
+      .expect(422);
+    await o
+      .csrf(o.agent.patch(`/v1/bots/${o.bot.id}/draft`))
+      .send({ appearance: { avatarAssetId: '00000000-0000-4000-8000-000000000000' } })
+      .expect(422);
+    await o
+      .csrf(o.agent.patch(`/v1/bots/${o.bot.id}/draft`))
+      .send({ appearance: { avatarAssetId: avatar.id } })
+      .expect(200);
+    await o.csrf(o.agent.post(`/v1/bots/${o.bot.id}/publish`)).expect(201);
+
+    const cfg = await http()
+      .get(`/v1/widget/config?bot=${o.bot.publicId}`)
+      .set('origin', o.origin)
+      .expect(200);
+    expect(cfg.body.appearance.avatarAssetId).toBe(avatar.id);
+    const pub = await http().get(`/v1/widget/assets/${o.bot.publicId}/${avatar.id}`).buffer(true).expect(200);
+    expect(pub.headers['cross-origin-resource-policy']).toBe('cross-origin');
+    expect(pub.headers['cache-control']).toContain('immutable');
+
+    // Another tenant cannot read it through either route.
+    const other = await liveBot('other-img.example.in');
+    await other.agent.get(`/v1/bots/${o.bot.id}/assets/${avatar.id}`).expect(404);
+    await http().get(`/v1/widget/assets/${other.bot.publicId}/${avatar.id}`).expect(404);
+    await other
+      .csrf(other.agent.patch(`/v1/bots/${other.bot.id}/draft`))
+      .send({ appearance: { avatarAssetId: avatar.id } })
+      .expect(422);
   });
 });

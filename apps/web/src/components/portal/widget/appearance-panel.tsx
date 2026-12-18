@@ -2,7 +2,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { BotAppearance } from '@socialbot/contracts';
 import { Alert, Field } from '@/components/ui/form';
-import { api, ApiError } from '@/lib/api-client';
+import { api, ApiError, apiUpload } from '@/lib/api-client';
 import { contrastRatio } from '@/lib/color';
 
 const COLOR_FIELDS: { key: keyof BotAppearance['colors']; label: string }[] = [
@@ -124,6 +124,26 @@ export function AppearancePanel({
               hint="Shown under the name so visitors know they are chatting with AI."
             />
           </div>
+        </fieldset>
+
+        <fieldset disabled={!editable} className="min-w-0 grid gap-4 sm:grid-cols-2">
+          <legend className="mb-3 text-sm font-semibold text-ink">Logo and avatar</legend>
+          <ImageField
+            botId={botId}
+            kind="logo"
+            label="Logo (chat header)"
+            hint="Wide logos work best. Shown up to 120 × 32 px."
+            value={a.logoAssetId}
+            onChange={(id) => set('logoAssetId', id)}
+          />
+          <ImageField
+            botId={botId}
+            kind="avatar"
+            label="Avatar (chat button)"
+            hint="Square image, cropped to a circle."
+            value={a.avatarAssetId}
+            onChange={(id) => set('avatarAssetId', id)}
+          />
         </fieldset>
 
         <fieldset disabled={!editable} className="min-w-0 space-y-3">
@@ -255,10 +275,20 @@ export function AppearancePanel({
                       : '#000'
                     : p.primaryText,
               }}
-              className="px-4 py-3"
+              className="flex items-start gap-3 px-4 py-3"
             >
-              <div className="font-semibold">{a.displayName || 'Assistant'}</div>
-              <div className="text-[0.78em] opacity-90">{a.aiDisclosure}</div>
+              {a.logoAssetId && (
+                // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not optimisable
+                <img
+                  src={assetSrc(botId, a.logoAssetId)}
+                  alt=""
+                  className="h-8 max-w-[120px] flex-none rounded-md object-contain"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="font-semibold">{a.displayName || 'Assistant'}</div>
+                <div className="text-[0.78em] opacity-90">{a.aiDisclosure}</div>
+              </div>
             </div>
             <div className="flex flex-1 flex-col gap-2 overflow-hidden p-4">
               <Bubble bg={p.botBubble} fg={p.botBubbleText} r={a.radius}>
@@ -280,15 +310,114 @@ export function AppearancePanel({
           </div>
           <div className={`mt-3 flex ${a.position === 'left' ? 'justify-start' : 'justify-end'}`}>
             <span
-              className="inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold shadow"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold shadow"
               style={{ background: a.colors.primary, color: a.colors.primaryText }}
             >
-              {a.launcherLabel || '💬'}
+              {a.avatarAssetId && (
+                // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not optimisable
+                <img
+                  src={assetSrc(botId, a.avatarAssetId)}
+                  alt=""
+                  className="-my-1 h-7 w-7 rounded-full object-cover"
+                />
+              )}
+              {a.launcherLabel || (a.avatarAssetId ? '' : '💬')}
             </span>
           </div>
         </div>
         <p className="mt-2 text-xs text-ink-3">Preview of your draft. Sample messages are illustrative.</p>
       </section>
+    </div>
+  );
+}
+
+const assetSrc = (botId: string, id: string) => `/api/bots/${botId}/assets/${id}`;
+
+function ImageField({
+  botId,
+  kind,
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  botId: string;
+  kind: 'logo' | 'avatar';
+  label: string;
+  hint: string;
+  value: string | null;
+  onChange: (id: string | null) => void;
+}) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    setErr(null);
+    if (file.size > 2 * 1024 * 1024) return setErr('Images must be 2 MB or smaller.');
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('kind', kind);
+      form.append('file', file);
+      const r = await apiUpload<{ id: string }>(`/bots/${botId}/assets`, form);
+      onChange(r.id);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Upload failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id} className="label">
+        {label}
+      </label>
+      <div className="flex items-center gap-3">
+        <div className="flex h-14 w-14 flex-none items-center justify-center overflow-hidden rounded-xl border border-line bg-bg-soft">
+          {value ? (
+            // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not optimisable
+            <img
+              src={assetSrc(botId, value)}
+              alt={`Current ${kind}`}
+              className={
+                kind === 'avatar' ? 'h-12 w-12 rounded-full object-cover' : 'max-h-12 max-w-12 object-contain'
+              }
+            />
+          ) : (
+            <span className="text-xs text-ink-3">None</span>
+          )}
+        </div>
+        <div className="min-w-0 space-y-1">
+          <input
+            id={id}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-describedby={`${id}-hint`}
+            disabled={busy}
+            onChange={(e) => {
+              void upload(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+            className="block w-full max-w-full text-[0px] focus-visible:outline-2 focus-visible:outline-blue file:mr-3 file:rounded-lg file:border-0 file:bg-blue-soft file:px-3 file:py-2 file:text-sm file:font-medium file:text-blue"
+          />
+          {value && (
+            <button type="button" className="text-sm text-ink-2 underline" onClick={() => onChange(null)}>
+              Remove {kind}
+            </button>
+          )}
+        </div>
+      </div>
+      <p id={`${id}-hint`} className="mt-1 text-xs text-ink-3">
+        {busy ? 'Uploading and checking…' : `${hint} PNG, JPG or WebP, up to 2 MB.`}
+      </p>
+      {err && (
+        <p className="mt-1 text-sm text-danger" role="alert">
+          {err}
+        </p>
+      )}
     </div>
   );
 }

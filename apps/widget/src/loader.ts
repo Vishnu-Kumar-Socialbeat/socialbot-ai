@@ -7,7 +7,13 @@
  * iframe served from the widget origin. Only the short-lived session token crosses into the frame.
  */
 import { pickTrigger, type PublicTrigger } from '@socialbot/contracts/triggers';
-import { parseFrameMessage, type Appearance, type PageInfo, type ParentToFrame } from './protocol.js';
+import {
+  assetUrl,
+  parseFrameMessage,
+  type Appearance,
+  type PageInfo,
+  type ParentToFrame,
+} from './protocol.js';
 
 declare const __API_ORIGIN__: string;
 
@@ -104,6 +110,7 @@ declare global {
         box-shadow: 0 6px 24px rgba(0,0,0,.18); }
       .launcher:focus-visible { outline: 3px solid ${a.colors.primary}; outline-offset: 3px; }
       .launcher svg { width: 20px; height: 20px; flex: none; }
+      .launcher .avatar { width: 28px; height: 28px; margin: -4px 0; border-radius: 50%; object-fit: cover; flex: none; }
       .launcher[aria-expanded="true"] { display: none; }
       .panel { position: fixed; ${side}: 16px; bottom: 16px; z-index: 2147483001; width: 380px; height: min(640px, calc(100vh - 32px));
         border-radius: ${Math.min(a.radius + 4, 28)}px; overflow: hidden; box-shadow: 0 12px 48px rgba(0,0,0,.25);
@@ -133,6 +140,17 @@ declare global {
     launcher.setAttribute('aria-expanded', 'false');
     launcher.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>';
+    const avatar = assetUrl(apiOrigin, bot, a.avatarAssetId);
+    if (avatar) {
+      const img = document.createElement('img');
+      img.src = avatar;
+      img.alt = '';
+      img.className = 'avatar';
+      img.decoding = 'async';
+      img.addEventListener('load', () => launcher?.querySelector('svg')?.remove());
+      img.addEventListener('error', () => img.remove());
+      launcher.prepend(img);
+    }
     const label = document.createElement('span');
     label.textContent = a.launcherLabel || 'Chat';
     launcher.append(label);

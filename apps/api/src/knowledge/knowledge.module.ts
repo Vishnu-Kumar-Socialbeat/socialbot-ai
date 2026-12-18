@@ -2,6 +2,8 @@ import { Global, Module } from '@nestjs/common';
 import type { ApiEnv } from '@socialbot/config';
 import { BotsController } from '../bots/bots.controller.js';
 import { BotsService } from '../bots/bots.service.js';
+import { AssetsController } from '../bots/assets.controller.js';
+import { AssetsService } from '../bots/assets.service.js';
 import { ENV, SCANNER } from '../infra/tokens.js';
 import { StorageService } from '../storage/storage.service.js';
 import { IngestionQueue } from './ingestion.queue.js';
@@ -13,9 +15,10 @@ import { ClamAvScanner, NoScanner, type MalwareScanner } from './scanner.js';
 
 @Global()
 @Module({
-  controllers: [BotsController, KnowledgeController],
+  controllers: [BotsController, AssetsController, KnowledgeController],
   providers: [
     BotsService,
+    AssetsService,
     StorageService,
     IngestionService,
     IngestionQueue,
@@ -30,6 +33,6 @@ import { ClamAvScanner, NoScanner, type MalwareScanner } from './scanner.js';
           : new NoScanner(),
     },
   ],
-  exports: [BotsService, RetrievalService, IngestionService, StorageService],
+  exports: [BotsService, AssetsService, RetrievalService, IngestionService, StorageService],
 })
 export class KnowledgeModule {}

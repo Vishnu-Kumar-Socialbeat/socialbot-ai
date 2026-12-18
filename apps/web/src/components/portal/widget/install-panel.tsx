@@ -115,7 +115,7 @@ export function InstallPanel({
         </summary>
         <p className="mt-2 text-ink-2">Allow these sources in your policy:</p>
         <pre className="mt-2 overflow-x-auto rounded-lg bg-bg-soft p-3 text-xs">
-          {`script-src  ${widgetOrigin};\nframe-src   ${widgetOrigin};\nconnect-src ${process.env.NEXT_PUBLIC_API_ORIGIN ?? '(your SocialBot API address)'};`}
+          {`script-src  ${widgetOrigin};\nframe-src   ${widgetOrigin};\nconnect-src ${process.env.NEXT_PUBLIC_API_ORIGIN ?? '(your SocialBot API address)'};\nimg-src     ${process.env.NEXT_PUBLIC_API_ORIGIN ?? '(your SocialBot API address)'};`}
         </pre>
       </details>
     </div>

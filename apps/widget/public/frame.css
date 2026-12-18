@@ -49,6 +49,17 @@ body {
   background: var(--primary);
   color: var(--primary-text);
 }
+.head > div {
+  flex: 1;
+  min-width: 0;
+}
+.head .logo {
+  flex: none;
+  height: 32px;
+  max-width: 120px;
+  object-fit: contain;
+  border-radius: 6px;
+}
 .head h1 {
   margin: 0;
   font-size: 1.05em;

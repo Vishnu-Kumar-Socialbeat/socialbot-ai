@@ -28,7 +28,7 @@ createServer(async (req, res) => {
     if (file === '/loader.js') headers['access-control-allow-origin'] = '*';
     if (file === '/frame.html') {
       headers['content-security-policy'] =
-        `default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${api}; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors https: http://localhost:* http://127.0.0.1:*`;
+        `default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${api}; img-src 'self' data: ${api}; base-uri 'none'; form-action 'none'; frame-ancestors https: http://localhost:* http://127.0.0.1:*`;
       headers['referrer-policy'] = 'no-referrer';
     }
     res.writeHead(200, headers).end(body);

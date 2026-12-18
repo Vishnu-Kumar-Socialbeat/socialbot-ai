@@ -8,6 +8,7 @@ import {
   palette,
   parseParentMessage,
   tokenOrigin,
+  assetUrl,
   type Appearance,
   type FrameToParent,
   type PageInfo,
@@ -30,6 +31,7 @@ const state = {
   parentOrigin: '' as string,
   token: '',
   apiOrigin: '',
+  bot: '',
   appearance: null as Appearance | null,
   conversationId: null as string | null,
   lastSeq: 0,
@@ -59,6 +61,7 @@ window.addEventListener('message', (e) => {
     state.parentOrigin = e.origin;
     state.token = m.token;
     state.apiOrigin = m.apiOrigin;
+    state.bot = m.bot;
     state.appearance = m.appearance;
     state.conversationId = m.conversationId;
     applyAppearance(m.appearance);
@@ -100,6 +103,16 @@ function applyAppearance(a: Appearance) {
   paint();
   if (a.theme === 'auto') dark.addEventListener('change', paint);
   $('#title').textContent = a.displayName;
+  const logo = assetUrl(state.apiOrigin, state.bot, a.logoAssetId);
+  if (logo) {
+    const img = document.createElement('img');
+    img.src = logo;
+    img.alt = ''; // decorative: the assistant's name is the heading next to it
+    img.className = 'logo';
+    img.decoding = 'async';
+    img.addEventListener('error', () => img.remove());
+    $('#title').parentElement!.before(img);
+  }
   $('#disclosure').textContent = a.aiDisclosure;
   document.title = `Chat with ${a.displayName}`;
   $('#app').hidden = false;

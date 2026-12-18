@@ -10,6 +10,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
 } from '@nestjs/common';
 import {
   PublicBotId,
@@ -30,6 +31,8 @@ import { RateLimitService } from '../common/rate-limit.service.js';
 import { parse } from '../common/zod.js';
 import { DB, LOGGER } from '../infra/tokens.js';
 import { WidgetService } from './widget.service.js';
+import { AssetsService } from '../bots/assets.service.js';
+import { IMAGE_HEADERS } from '../bots/assets.controller.js';
 
 const UNAVAILABLE_AI = 'The assistant cannot answer right now. Please try again in a little while.';
 const LIMIT_REACHED = 'The assistant cannot take new questions right now. Please try again later.';
@@ -48,7 +51,28 @@ export class WidgetController {
     private readonly rl: RateLimitService,
     @Inject(DB) private readonly dbh: DbHandle,
     @Inject(LOGGER) private readonly log: Logger,
+    private readonly assets: AssetsService,
   ) {}
+
+  /** Logo/avatar of a live assistant. Ids are random and content is immutable, so it caches for a year. */
+  @Get('assets/:bot/:id')
+  async asset(
+    @Param('bot') bot: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.rl.hit(`wasset:ip:${req.ip}`, 300, 60);
+    const resolved = await this.widget.resolve(parse(PublicBotId, bot));
+    const f = await this.assets.file(resolved.tenantId, resolved.botId, id);
+    res.set({
+      ...IMAGE_HEADERS,
+      'content-type': f.mime,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'cross-origin-resource-policy': 'cross-origin',
+    });
+    return new StreamableFile(f.data);
+  }
 
   @Get('config')
   async config(@Query('bot') bot: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {

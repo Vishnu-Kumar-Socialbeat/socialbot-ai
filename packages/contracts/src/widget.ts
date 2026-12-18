@@ -25,6 +25,9 @@ export const BotAppearance = z.object({
   fontFamily: z.enum(['system', 'inter', 'noto-sans', 'serif']),
   fontSize: z.coerce.number().int().min(13).max(18),
   aiDisclosure: z.string().trim().min(1).max(120),
+  /** Uploaded, re-encoded images (theme_assets ids). Logo sits in the chat header; avatar on the launcher. */
+  logoAssetId: z.uuid().nullable(),
+  avatarAssetId: z.uuid().nullable(),
 });
 export type BotAppearance = z.infer<typeof BotAppearance>;
 
@@ -46,7 +49,12 @@ export const DEFAULT_APPEARANCE: BotAppearance = {
   fontFamily: 'system',
   fontSize: 15,
   aiDisclosure: 'AI assistant. Answers come from this business’s own content.',
+  logoAssetId: null,
+  avatarAssetId: null,
 };
+
+export const ThemeAssetKind = z.enum(['logo', 'avatar']);
+export const THEME_ASSET_MAX_BYTES = 2 * 1024 * 1024;
 
 export const BotAiSettings = z.object({
   answerStyle: z.enum(['concise', 'detailed']),

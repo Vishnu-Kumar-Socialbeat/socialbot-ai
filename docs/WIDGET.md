@@ -27,17 +27,22 @@ If the customer site sends a CSP, add:
 script-src  https://WIDGET_ORIGIN;
 frame-src   https://WIDGET_ORIGIN;
 connect-src https://API_ORIGIN;
+img-src     https://API_ORIGIN;   # uploaded avatar on the chat button
 ```
+
+## Logo and avatar images
+
+Uploaded in the portal (PNG, JPG or WebP, 2 MB max; SVG refused). The API scans the file, decodes it, auto-rotates, resizes (avatar 256 × 256 crop, logo within 480 × 128) and re-encodes to WebP, which drops EXIF/GPS and any non-pixel content. Public URL: `GET /v1/widget/assets/<public bot id>/<asset id>`, served only while the assistant is live, with `nosniff`, `cross-origin-resource-policy: cross-origin` and a one-year immutable cache (a new upload gets a new id).
 
 ## Hosting the widget (CDN)
 
 Build: `WIDGET_API_ORIGIN=https://API_ORIGIN NODE_ENV=production pnpm --filter @socialbot/widget build` → `apps/widget/dist/`. The CDN must send the same headers as `apps/widget/scripts/serve.mjs`:
 
-| File                    | Headers                                                                                                                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loader.js`             | `content-type: text/javascript`, `cache-control: public, max-age=300`, `access-control-allow-origin: *`, `x-content-type-options: nosniff`                                                                                            |
-| `frame.html`            | `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://API_ORIGIN; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors https:`, `referrer-policy: no-referrer` |
-| `frame.js`, `frame.css` | `cache-control: public, max-age=3600`, `x-content-type-options: nosniff`                                                                                                                                                              |
+| File                    | Headers                                                                                                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loader.js`             | `content-type: text/javascript`, `cache-control: public, max-age=300`, `access-control-allow-origin: *`, `x-content-type-options: nosniff`                                                                                                               |
+| `frame.html`            | `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://API_ORIGIN; img-src 'self' data: https://API_ORIGIN; base-uri 'none'; form-action 'none'; frame-ancestors https:`, `referrer-policy: no-referrer` |
+| `frame.js`, `frame.css` | `cache-control: public, max-age=3600`, `x-content-type-options: nosniff`                                                                                                                                                                                 |
 
 Short cache on `loader.js` lets fixes reach every site without a reinstall; appearance changes never need a rebuild because they come from the API on each session.
 

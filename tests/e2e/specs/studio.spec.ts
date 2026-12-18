@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
+import { deflateSync } from 'node:zlib';
 import { Client } from 'pg';
 import { linkFromMail } from './mailpit';
 
@@ -9,6 +10,39 @@ const ownerDb =
 const WIDGET = process.env.E2E_WIDGET_URL ?? 'http://localhost:4100';
 const stamp = `${Date.now()}`;
 let site: Server | undefined;
+
+/** Minimal valid solid-colour RGB PNG (no external image tooling in the test package). */
+function png(w: number, h: number, rgb: [number, number, number]) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => rgb).flat())]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 test.afterAll(() => site?.close());
 
 test('owner styles, publishes and installs the widget, and it appears on their site', async ({ page }) => {
@@ -58,6 +92,31 @@ test('owner styles, publishes and installs the widget, and it appears on their s
   await page.getByLabel('Text on brand colour', { exact: true }).fill('#ffffff');
   await page.getByLabel('Brand colour', { exact: true }).fill('#7c3aed');
   await page.getByLabel(/Launcher button text/).fill('Talk to Studio');
+  // Images: an SVG is refused; PNGs are re-encoded and shown in the preview.
+  await page.getByLabel('Logo (chat header)').setInputFiles({
+    name: 'logo.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+  });
+  await expect(page.getByRole('alert').filter({ hasText: 'SVG is not supported' })).toBeVisible();
+  await page.getByLabel('Logo (chat header)').setInputFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: png(300, 80, [20, 40, 160]),
+  });
+  await page.getByLabel('Avatar (chat button)').setInputFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: png(200, 200, [240, 160, 20]),
+  });
+  await expect(page.getByRole('img', { name: 'Current logo' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Current avatar' })).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({ path: '/tmp/appearance-1280.png', fullPage: true });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.screenshot({ path: '/tmp/appearance-375.png', fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByText('Draft saved.')).toBeVisible();
   await page.getByRole('button', { name: 'Publish' }).click();
@@ -123,6 +182,13 @@ test('owner styles, publishes and installs the widget, and it appears on their s
   const launcher = page.getByRole('button', { name: 'Talk to Studio' });
   await expect(launcher).toBeVisible();
   await expect(launcher).toHaveCSS('background-color', 'rgb(124, 58, 237)');
+  await expect
+    .poll(() => launcher.locator('img.avatar').evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBe(256);
+  await launcher.click();
+  const logo = page.frameLocator('iframe[title="Chat with Studio help"]').locator('img.logo');
+  await expect.poll(() => logo.evaluate((i: HTMLImageElement) => i.naturalHeight)).toBeGreaterThan(0);
+  await page.goto('http://127.0.0.1:4201/');
   await page.goto('http://127.0.0.1:4201/pricing');
   await expect(page.getByRole('button', { name: /Need help choosing a plan\?/ })).toBeVisible({
     timeout: 5000,

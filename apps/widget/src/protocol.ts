@@ -20,6 +20,17 @@ export interface Appearance {
   fontFamily: 'system' | 'inter' | 'noto-sans' | 'serif';
   fontSize: number;
   aiDisclosure: string;
+  logoAssetId?: string | null;
+  avatarAssetId?: string | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const assetRef = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && UUID.test(v));
+
+/** Public URL of an uploaded logo/avatar, or null. Ids are validated so nothing else can be injected into the path. */
+export function assetUrl(apiOrigin: string, bot: string, id: string | null | undefined): string | null {
+  if (!id || !UUID.test(id) || !/^bot_[A-Za-z0-9_-]{8,40}$/.test(bot)) return null;
+  return `${apiOrigin}/v1/widget/assets/${bot}/${id}`;
 }
 
 export interface PageInfo {
@@ -65,6 +76,8 @@ export function isAppearance(a: unknown): a is Appearance {
     typeof x.radius === 'number' &&
     typeof x.fontSize === 'number' &&
     str(x.aiDisclosure, 120) &&
+    assetRef(x.logoAssetId) &&
+    assetRef(x.avatarAssetId) &&
     !!x.colors &&
     Object.values(x.colors).every((c) => typeof c === 'string' && HEX.test(c))
   );
