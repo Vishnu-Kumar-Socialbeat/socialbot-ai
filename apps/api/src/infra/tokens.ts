@@ -9,3 +9,4 @@ export const SCANNER = Symbol('SCANNER');
 export const INGEST_QUEUE = Symbol('INGEST_QUEUE');
 export const CHAT = Symbol('CHAT');
 export const CHAT_FALLBACK = Symbol('CHAT_FALLBACK');
+export const DOMAIN_PROBE = Symbol('DOMAIN_PROBE');

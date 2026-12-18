@@ -64,7 +64,16 @@ export const apiEnvSchema = baseEnvSchema.extend({
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).max(300000).default(60000),
   AI_EMBEDDING_PROVIDER: z.enum(['openai', 'gemini', 'voyage', 'disabled']).default('disabled'),
   AI_EMBEDDING_MODEL: optionalSecret,
-  AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().default(1024),
+  AI_EMBEDDING_DIMENSIONS: z.coerce
+    .number()
+    .int()
+    .refine((v) => v === 1024, 'must be 1024: the knowledge index column is vector(1024)')
+    .default(1024),
+  /**
+   * Semantic matches farther than this cosine distance are ignored, so unrelated questions still abstain.
+   * Starting value; tune with the multilingual eval set once real embeddings are configured.
+   */
+  AI_SEMANTIC_MAX_DISTANCE: z.coerce.number().min(0.05).max(1.5).default(0.6),
   ANTHROPIC_API_KEY: optionalSecret,
   OPENAI_API_KEY: optionalSecret,
   OPENAI_BASE_URL: optionalSecret,

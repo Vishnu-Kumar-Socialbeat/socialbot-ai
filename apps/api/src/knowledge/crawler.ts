@@ -109,7 +109,7 @@ async function fetchPage(
   throw new BlockedUrlError('Too many redirects');
 }
 
-async function readCapped(res: Response, max: number) {
+export async function readCapped(res: Response, max: number) {
   const reader = res.body!.getReader();
   const parts: Uint8Array[] = [];
   let total = 0;

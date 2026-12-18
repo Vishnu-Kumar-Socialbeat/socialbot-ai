@@ -3,3 +3,4 @@ export * from './auth.js';
 export * from './billing.js';
 export * from './permissions.js';
 export * from './knowledge.js';
+export * from './widget.js';

@@ -104,7 +104,10 @@ export const messages = pgTable(
     author: messageAuthor('author').notNull(),
     authorUserId: uuid('author_user_id').references(() => users.id, { onDelete: 'set null' }),
     body: text('body').notNull(),
-    citations: jsonb('citations').$type<{ chunkId: string; sourceId: string; title: string }[]>(),
+    citations:
+      jsonb('citations').$type<
+        { n: number; chunkId: string; title: string; url: string | null; page: number | null }[]
+      >(),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },

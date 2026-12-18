@@ -92,6 +92,7 @@ export class AnswerService {
     question: string,
     history: ChatTurn[],
     signal?: AbortSignal,
+    opts: { versionId?: string } = {},
   ): AsyncIterable<AnswerEvent> {
     const { sources, config } = await withTenant(this.dbh.db, tenantId, async (tx) => {
       await this.bots.assertBot(tx, tenantId, botId);
@@ -100,7 +101,9 @@ export class AnswerService {
       const q = `${question} ${question.length < 40 ? lastUser : ''}`.trim();
       return {
         sources: await this.retrieval.search(tx, tenantId, botId, q, 6),
-        config: await this.bots.config(tx, tenantId, botId),
+        config: opts.versionId
+          ? await this.bots.versionConfig(tx, tenantId, opts.versionId)
+          : await this.bots.config(tx, tenantId, botId),
       };
     });
     yield {

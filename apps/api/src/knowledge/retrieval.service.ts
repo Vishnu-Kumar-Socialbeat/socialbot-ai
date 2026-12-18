@@ -2,7 +2,8 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { schema, type Tx } from '@socialbot/db';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Embedder } from '../ai/embeddings.js';
-import { EMBEDDER } from '../infra/tokens.js';
+import type { ApiEnv } from '@socialbot/config';
+import { EMBEDDER, ENV } from '../infra/tokens.js';
 
 export interface RetrievedChunk {
   chunkId: string;
@@ -42,7 +43,10 @@ const RRF_K = 60;
  */
 @Injectable()
 export class RetrievalService {
-  constructor(@Optional() @Inject(EMBEDDER) private readonly embedder: Embedder | null) {}
+  constructor(
+    @Optional() @Inject(EMBEDDER) private readonly embedder: Embedder | null,
+    @Inject(ENV) private readonly env: ApiEnv,
+  ) {}
 
   get semanticEnabled() {
     return !!this.embedder;
@@ -84,7 +88,14 @@ export class RetrievalService {
         .select({ id: c.id })
         .from(c)
         .innerJoin(s, eq(s.id, c.sourceId))
-        .where(and(scope, sql`${c.embedding} is not null`, eq(c.embeddingModel, this.embedder.model)))
+        .where(
+          and(
+            scope,
+            sql`${c.embedding} is not null`,
+            eq(c.embeddingModel, this.embedder.model),
+            sql`(${c.embedding} <=> ${lit}::vector) < ${this.env.AI_SEMANTIC_MAX_DISTANCE}`,
+          ),
+        )
         .orderBy(sql`${c.embedding} <=> ${lit}::vector`)
         .limit(20);
       sem.forEach((r, i) => bump(r.id, i, 'semantic'));

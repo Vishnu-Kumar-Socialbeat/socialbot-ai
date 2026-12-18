@@ -103,6 +103,25 @@ export class UsageService {
     return { allowed: true, used, limit, duplicate: false, crossed80, crossed100 };
   }
 
+  /** True when at least `quantity` units remain this period (null limit = unlimited). Does not consume. */
+  async hasRemaining(tx: Tx, tenantId: string, metric: Metric, quantity = 1): Promise<boolean> {
+    const limit = await this.ents.limit(tx, tenantId, metric);
+    if (limit === undefined) return false;
+    if (limit === null) return true;
+    const { start } = currentPeriod();
+    const [c] = await tx
+      .select({ used: schema.usageCounters.used })
+      .from(schema.usageCounters)
+      .where(
+        and(
+          eq(schema.usageCounters.tenantId, tenantId),
+          eq(schema.usageCounters.metric, metric),
+          eq(schema.usageCounters.periodStart, start),
+        ),
+      );
+    return (c?.used ?? 0) + quantity <= limit;
+  }
+
   async summary(tx: Tx, tenantId: string) {
     const { start, end } = currentPeriod();
     const counters = await tx

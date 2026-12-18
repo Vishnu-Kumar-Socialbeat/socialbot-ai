@@ -41,12 +41,35 @@ export function configureApp(app: NestExpressApplication) {
   );
   app.use(cookieParser());
   app.setGlobalPrefix('v1');
-  app.enableCors({
+  // Widget endpoints are called from customers' websites (loader) and from the widget frame; they never
+  // use cookies. Everything else is first-party (portal) with credentials.
+  const portalCors = {
     origin: [env.WEB_ORIGIN],
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
     allowedHeaders: ['content-type', 'x-csrf-token', 'idempotency-key', 'x-request-id'],
     exposedHeaders: ['x-request-id'],
+  };
+  app.enableCors((req: { url?: string }, cb: (err: Error | null, o: object) => void) => {
+    const path = (req.url ?? '').split('?')[0]!;
+    if (path === '/v1/widget/config' || path === '/v1/widget/session')
+      // Any origin may ask; the handler only answers verified domains of that bot.
+      return cb(null, {
+        origin: true,
+        credentials: false,
+        methods: ['GET', 'POST'],
+        allowedHeaders: ['content-type'],
+        maxAge: 600,
+      });
+    if (path.startsWith('/v1/widget/'))
+      return cb(null, {
+        origin: [env.WIDGET_ORIGIN],
+        credentials: false,
+        methods: ['GET', 'POST'],
+        allowedHeaders: ['content-type', 'authorization'],
+        maxAge: 600,
+      });
+    return cb(null, portalCors);
   });
   app.enableShutdownHooks();
   return app;
