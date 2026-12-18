@@ -9,6 +9,7 @@ import {
   parseParentMessage,
   tokenOrigin,
   assetUrl,
+  CONSENT_NOTICE,
   type Appearance,
   type FrameToParent,
   type PageInfo,
@@ -34,7 +35,11 @@ const state = {
   bot: '',
   appearance: null as Appearance | null,
   conversationId: null as string | null,
+  convState: 'new',
   lastSeq: 0,
+  rendered: new Set<number>(),
+  streaming: false,
+  lastTypingSent: 0,
   busy: false,
   refreshWaiters: [] as ((ok: boolean) => void)[],
 };
@@ -216,14 +221,270 @@ async function restore() {
       state.conversationId = null; // conversation belongs to an older visit; start fresh
       return;
     }
-    const data = (await res.json()) as { messages: StoredMessage[] };
-    for (const m of data.messages) {
-      addBubble(m.author, m.body, m.citations);
-      state.lastSeq = Math.max(state.lastSeq, m.seq);
-    }
+    const data = (await res.json()) as { state: string; messages: StoredMessage[] };
+    renderNew(data.messages);
+    setConvState(data.state);
+    startStream();
   } catch {
     /* offline: the visitor can still type; sending will retry */
   }
+}
+
+function track(seq: number | undefined) {
+  if (!seq) return;
+  state.rendered.add(seq);
+  state.lastSeq = Math.max(state.lastSeq, seq);
+}
+
+function renderNew(messages: StoredMessage[]) {
+  for (const m of messages) {
+    if (state.rendered.has(m.seq)) continue;
+    if (m.author === 'agent') showAgentTyping(false);
+    addBubble(m.author, m.body, m.citations);
+    if (m.author !== 'visitor') announce(m.body);
+    track(m.seq);
+  }
+}
+
+/** Fetch anything newer than what is on screen (agent replies, notices, other tabs). */
+async function catchUp() {
+  if (!state.conversationId || state.busy) return;
+  try {
+    const res = await api(`/v1/widget/conversations/${state.conversationId}/messages?after=${state.lastSeq}`);
+    if (!res.ok) return;
+    const data = (await res.json()) as { state: string; messages: StoredMessage[] };
+    renderNew(data.messages);
+    setConvState(data.state);
+  } catch {
+    /* next event or send will catch up */
+  }
+}
+
+const HUMAN_STATES = ['waiting_human', 'human_active'];
+function setConvState(s: string) {
+  state.convState = s;
+  const human = HUMAN_STATES.includes(s);
+  $('#handoff').hidden = human;
+  $('#who').textContent =
+    s === 'human_active'
+      ? 'You’re chatting with the team'
+      : s === 'waiting_human'
+        ? 'Waiting for a team member…'
+        : '';
+}
+
+let typingRow: HTMLElement | null = null;
+let typingTimer: ReturnType<typeof setTimeout> | undefined;
+function showAgentTyping(on: boolean) {
+  clearTimeout(typingTimer);
+  if (!on) {
+    typingRow?.remove();
+    typingRow = null;
+    return;
+  }
+  if (!typingRow) {
+    const t = addBubble('agent', '', null, { pending: true });
+    t.body.setAttribute('aria-label', 'A team member is typing');
+    typingRow = t.row;
+  }
+  typingTimer = setTimeout(() => showAgentTyping(false), 8000);
+}
+
+/** Live updates for this chat. Reconnects with backoff; the server ends the stream when the token expires. */
+function startStream() {
+  if (state.streaming || !state.conversationId) return;
+  state.streaming = true;
+  const id = state.conversationId;
+  void (async () => {
+    let delay = 1000;
+    while (state.conversationId === id) {
+      try {
+        const res = await api(`/v1/widget/conversations/${id}/events`, {
+          headers: { accept: 'text/event-stream' },
+        });
+        if (res.status === 404 || res.status === 403) break;
+        if (res.ok && res.body) {
+          delay = 1000;
+          for await (const ev of readSse(res.body)) {
+            const d = ev.data as { state?: string; seq?: number; on?: boolean; lastSeq?: number };
+            if (ev.event === 'state' && d.state) {
+              setConvState(d.state);
+              if ((d.lastSeq ?? 0) > state.lastSeq) void catchUp();
+            } else if (ev.event === 'message' && (d.seq ?? 0) > state.lastSeq) void catchUp();
+            else if (ev.event === 'typing') showAgentTyping(!!d.on);
+          }
+        }
+      } catch {
+        /* network drop: retry below */
+      }
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 30_000);
+    }
+    state.streaming = false;
+  })();
+}
+
+async function requestHuman() {
+  const btn = $<HTMLButtonElement>('#handoff');
+  btn.disabled = true;
+  try {
+    const res = await api('/v1/widget/handoff', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: state.conversationId ?? undefined }),
+    });
+    if (!res.ok) {
+      announce('Could not reach the team. Please try again.');
+      return;
+    }
+    const d = (await res.json()) as { conversationId: string | null; available: boolean; state: string };
+    if (d.conversationId && d.conversationId !== state.conversationId) {
+      state.conversationId = d.conversationId;
+      toParent({ sb: 1, type: 'conversation', id: d.conversationId });
+    }
+    if (d.available) {
+      setConvState(d.state);
+      await catchUp();
+      startStream();
+    } else
+      showContactForm(
+        'Nobody from the team is available right now. Leave your details and we’ll get back to you.',
+      );
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function field(label: string, type: string, name: string, attrs: Record<string, string> = {}) {
+  const l = document.createElement('label');
+  l.textContent = label;
+  const i = document.createElement(type === 'textarea' ? 'textarea' : 'input') as HTMLInputElement;
+  if (type !== 'textarea') i.type = type;
+  i.name = name;
+  for (const [k, v] of Object.entries(attrs)) i.setAttribute(k, v);
+  l.append(i);
+  return l;
+}
+function check(label: string, name: string, checked: boolean) {
+  const l = document.createElement('label');
+  l.className = 'check';
+  const i = document.createElement('input');
+  i.type = 'checkbox';
+  i.name = name;
+  i.checked = checked;
+  const t = document.createElement('span');
+  t.textContent = label;
+  l.append(i, t);
+  return l;
+}
+
+/** Callback request. Contact consent and marketing consent are separate, and marketing is never pre-ticked. */
+function showContactForm(intro: string) {
+  if (log().querySelector('form.card')) return;
+  const f = document.createElement('form');
+  f.className = 'card';
+  f.setAttribute('aria-label', 'Request a callback');
+  f.noValidate = true;
+  const p = document.createElement('p');
+  p.textContent = intro;
+  const err = document.createElement('p');
+  err.className = 'error';
+  err.setAttribute('role', 'alert');
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'primary';
+  submit.textContent = 'Request a callback';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'linkbtn';
+  cancel.textContent = 'Not now';
+  cancel.addEventListener('click', () => f.remove());
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.append(submit, cancel);
+  f.append(
+    p,
+    field('Name (optional)', 'text', 'name', { autocomplete: 'name', maxlength: '80' }),
+    field('Phone', 'tel', 'phone', { autocomplete: 'tel', inputmode: 'tel', maxlength: '20' }),
+    field('Email', 'email', 'email', { autocomplete: 'email', maxlength: '254' }),
+    field('How can we help? (optional)', 'textarea', 'message', { maxlength: '500', rows: '2' }),
+    check(CONSENT_NOTICE.serviceFollowup, 'service', true),
+    check(CONSENT_NOTICE.marketing, 'marketing', false),
+    err,
+    row,
+  );
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void submitContact(f, err, submit);
+  });
+  log().append(f);
+  log().scrollTop = log().scrollHeight;
+  (f.querySelector('input[name="phone"]') as HTMLInputElement).focus();
+}
+
+async function submitContact(f: HTMLFormElement, err: HTMLElement, submit: HTMLButtonElement) {
+  const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value.trim();
+  const c = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).checked;
+  err.textContent = '';
+  if (!v('phone') && !v('email')) {
+    err.textContent = 'Add a phone number or email so we can reach you.';
+    return;
+  }
+  if (!c('service')) {
+    err.textContent = 'Please allow us to contact you about this request.';
+    return;
+  }
+  submit.disabled = true;
+  try {
+    const res = await api('/v1/widget/lead', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        conversationId: state.conversationId ?? undefined,
+        name: v('name'),
+        phone: v('phone'),
+        email: v('email'),
+        message: v('message'),
+        callback: true,
+        consent: { serviceFollowup: c('service'), marketing: c('marketing') },
+        noticeVersion: CONSENT_NOTICE.version,
+      }),
+    });
+    const body = (await res.json().catch(() => null)) as {
+      conversationId?: string;
+      error?: { message?: string; details?: { message: string }[] };
+    } | null;
+    if (!res.ok) {
+      err.textContent =
+        body?.error?.details?.map((d) => d.message).join(' ') ||
+        body?.error?.message ||
+        'Could not send. Please try again.';
+      return;
+    }
+    if (body?.conversationId && body.conversationId !== state.conversationId) {
+      state.conversationId = body.conversationId;
+      toParent({ sb: 1, type: 'conversation', id: body.conversationId });
+    }
+    f.remove();
+    await catchUp();
+    startStream();
+  } catch {
+    err.textContent = 'Could not send. Check your connection and try again.';
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function visitorTyping() {
+  if (state.convState !== 'human_active' || !state.conversationId) return;
+  const now = Date.now();
+  if (now - state.lastTypingSent < 4000) return;
+  state.lastTypingSent = now;
+  void api('/v1/widget/typing', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ conversationId: state.conversationId, on: true }),
+  }).catch(() => undefined);
 }
 
 async function sendContext(page: PageInfo) {
@@ -288,7 +549,7 @@ async function send(text: string) {
             log().lastElementChild?.remove(); // the visitor bubble is re-rendered by the replay
             await restore();
             finished = true;
-          } else state.lastSeq = Math.max(state.lastSeq, (ev.data as { seq: number }).seq);
+          } else track((ev.data as { seq: number }).seq);
         } else if (ev.event === 'delta') {
           answer += (ev.data as { text: string }).text;
           pending.body.textContent = answer;
@@ -300,12 +561,12 @@ async function send(text: string) {
           pending.body.classList.remove('typing');
           if (d.handledByTeam) {
             pending.row.remove();
-            announce('Message sent to the team.');
+            announce(state.convState === 'human_active' ? 'Message sent to the team.' : 'Message sent.');
           } else {
             if (d.citations?.length) pending.row.append(renderCitations(d.citations));
             announce(answer);
           }
-          if (d.seq) state.lastSeq = Math.max(state.lastSeq, d.seq);
+          track(d.seq);
           finished = true;
         } else if (ev.event === 'error') {
           pending.body.textContent = (ev.data as { message?: string }).message ?? 'Something went wrong.';
@@ -324,6 +585,8 @@ async function send(text: string) {
   }
   setBusy(false);
   input().focus();
+  void catchUp();
+  startStream();
 }
 
 async function* readSse(stream: ReadableStream<Uint8Array>) {
@@ -363,7 +626,11 @@ function wire() {
       form.requestSubmit();
     }
   });
-  input().addEventListener('input', autosize);
+  input().addEventListener('input', () => {
+    autosize();
+    visitorTyping();
+  });
+  $('#handoff').addEventListener('click', () => void requestHuman());
   $('#close').addEventListener('click', () => toParent({ sb: 1, type: 'close' }));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') toParent({ sb: 1, type: 'close' });

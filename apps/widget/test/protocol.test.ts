@@ -90,3 +90,11 @@ describe('asset urls', () => {
     expect(isAppearance({ ...appearance, logoAssetId: id, avatarAssetId: null })).toBe(true);
   });
 });
+
+describe('consent notice', () => {
+  it('matches the server contract word for word', async () => {
+    const { CONSENT_NOTICE } = await import('../src/protocol.js');
+    const { CONSENT_NOTICE: server } = await import('@socialbot/contracts');
+    expect(CONSENT_NOTICE).toEqual(server);
+  });
+});

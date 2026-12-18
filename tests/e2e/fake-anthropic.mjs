@@ -1,5 +1,6 @@
 // TEST DOUBLE ONLY. A local stand-in for the Anthropic Messages streaming endpoint so browser tests can
-// exercise the real SDK + SSE path without a paid key. It answers with the first sentence of source 1.
+// exercise the real SDK + SSE path without a paid key. It answers with the first sentence of source 1,
+// and lead-summary requests with the customer's first line as JSON.
 // Usage: node fake-anthropic.mjs 4500, then run the API with ANTHROPIC_BASE_URL=http://127.0.0.1:4500
 import { createServer } from 'node:http';
 
@@ -13,7 +14,20 @@ createServer((req, res) => {
     const system = (r.system ?? []).map((b) => b.text ?? '').join('\n');
     const m = system.match(/<source id="1"[^>]*>\n([\s\S]*?)\n<\/source>/);
     const first = m ? m[1].replace(/^Q:.*\n?A: /, '').split(/(?<=[.!?])\s/)[0] : null;
-    const text = first ? `${first} [1]` : 'NO_ANSWER';
+    let text = first ? `${first} [1]` : 'NO_ANSWER';
+    // Lead summaries: echo the customer's first line back as fixed-shape JSON (no invented facts).
+    if (system.startsWith('You summarise a customer chat')) {
+      const c = r.messages?.[0]?.content ?? '';
+      const user = Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : String(c);
+      const said = user.match(/^Customer: (.+)$/m)?.[1]?.slice(0, 120) ?? 'Customer chat';
+      text = JSON.stringify({
+        short: `Customer said: ${said}`,
+        needs: [said],
+        questions: [],
+        nextStep: '',
+        unresolved: [],
+      });
+    }
     const ev = (e, d) => res.write(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     ev('message_start', {

@@ -34,6 +34,12 @@ img-src     https://API_ORIGIN;   # uploaded avatar on the chat button
 
 Uploaded in the portal (PNG, JPG or WebP, 2 MB max; SVG refused). The API scans the file, decodes it, auto-rotates, resizes (avatar 256 × 256 crop, logo within 480 × 128) and re-encodes to WebP, which drops EXIF/GPS and any non-pixel content. Public URL: `GET /v1/widget/assets/<public bot id>/<asset id>`, served only while the assistant is live, with `nosniff`, `cross-origin-resource-policy: cross-origin` and a one-year immutable cache (a new upload gets a new id).
 
+## Talking to a person and callbacks
+
+- The chat shows **Talk to a person**. If a team member with a reply role has the Live inbox open (presence, 70 s), the chat joins the queue and the visitor sees "Waiting for a team member…", then "You’re chatting with the team" once someone takes it. While a person owns the chat the AI does not answer.
+- If nobody is online, a callback form opens instead: name (optional), phone or email (one required), a short message, and two separate consent boxes. Follow-up consent is required for a callback; marketing consent is optional and never pre-ticked. The wording is `CONSENT_NOTICE` in `@socialbot/contracts` (version `widget-consent-2026-12-v1`, pending owner approval, D-029); the widget keeps a copy and a unit test fails if they drift.
+- Live updates arrive over `GET /v1/widget/conversations/:id/events` (SSE over fetch, token in the header). The frame reconnects with backoff, re-reads missed messages by sequence number and never renders one twice. Visitor typing is sent at most every 4 s, only while a person owns the chat.
+
 ## Hosting the widget (CDN)
 
 Build: `WIDGET_API_ORIGIN=https://API_ORIGIN NODE_ENV=production pnpm --filter @socialbot/widget build` → `apps/widget/dist/`. The CDN must send the same headers as `apps/widget/scripts/serve.mjs`:

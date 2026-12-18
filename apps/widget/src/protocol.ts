@@ -160,3 +160,10 @@ export function contrast(a: string, b: string) {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   return (x! + 0.05) / (y! + 0.05);
 }
+
+/** Mirror of CONSENT_NOTICE in @socialbot/contracts (kept zod-free for the bundle; a unit test keeps them equal). */
+export const CONSENT_NOTICE = {
+  version: 'widget-consent-2026-12-v1',
+  serviceFollowup: 'You may contact me about this request.',
+  marketing: 'Send me offers and updates. I can opt out any time.',
+} as const;

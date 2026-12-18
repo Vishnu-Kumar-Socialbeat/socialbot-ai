@@ -479,16 +479,19 @@ export class InboxService {
     return { duplicate: !out, seq: out?.seq ?? null, id: out?.id ?? null };
   }
 
+  /** Clears the unread count. Publishes only when something changed, so open panes don't echo each other. */
   async markRead(a: AuthContext, id: string) {
-    await this.scope(a, async (tx) => {
+    const changed = await this.scope(a, async (tx) => {
       const conv = await this.row(tx, a, id);
-      if (conv.assignedUserId === a.user.id || (this.seesAll(a) && !conv.assignedUserId))
-        await tx
-          .update(c)
-          .set({ unreadForAgents: 0 })
-          .where(and(eq(c.id, id), eq(c.tenantId, a.tenant!.id)));
+      if (conv.unreadForAgents === 0) return false;
+      if (conv.assignedUserId !== a.user.id && !(this.seesAll(a) && !conv.assignedUserId)) return false;
+      await tx
+        .update(c)
+        .set({ unreadForAgents: 0 })
+        .where(and(eq(c.id, id), eq(c.tenantId, a.tenant!.id)));
+      return true;
     });
-    this.rt.inbox(a.tenant!.id, { type: 'conversation', id });
+    if (changed) this.rt.inbox(a.tenant!.id, { type: 'conversation', id });
   }
 
   async typing(a: AuthContext, id: string, on: boolean) {

@@ -103,7 +103,8 @@ export function openSse(
 ) {
   res.status(200).set({
     'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-store',
+    // no-transform: proxies (including the web app's /api rewrite) must not compress and buffer the stream.
+    'cache-control': 'no-store, no-transform',
     'x-accel-buffering': 'no',
   });
   res.flushHeaders();

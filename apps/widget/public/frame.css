@@ -202,3 +202,93 @@ textarea {
   opacity: 0.5;
   cursor: progress;
 }
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 14px 0;
+  min-height: 28px;
+  font-size: 0.85em;
+}
+.linkbtn {
+  border: 0;
+  background: none;
+  padding: 6px 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.linkbtn:focus-visible,
+.card button:focus-visible,
+.card input:focus-visible,
+.card textarea:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+.who {
+  opacity: 0.8;
+}
+.card {
+  align-self: stretch;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  background: var(--bg);
+}
+.card p {
+  margin: 0;
+}
+.card label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9em;
+}
+.card input[type='text'],
+.card input[type='tel'],
+.card input[type='email'],
+.card textarea {
+  font: inherit;
+  font-size: max(16px, var(--size));
+  padding: 8px 10px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  background: var(--bg);
+  color: var(--text);
+}
+.card .check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.card .check input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+}
+.card .row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.card .primary {
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-height: 44px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.card .error {
+  color: #b91c1c;
+  font-size: 0.9em;
+}
