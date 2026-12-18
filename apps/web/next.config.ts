@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
 
 const apiOrigin = process.env.API_INTERNAL_ORIGIN ?? 'http://localhost:4000';
@@ -28,6 +29,10 @@ const securityHeaders = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Container builds (infra/docker/Dockerfile). In staging/production the load balancer sends /api/* straight
+  // to the API service, so the rewrite below only serves local development.
+  output: 'standalone',
+  outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   transpilePackages: ['@socialbot/contracts'],
   // Same-origin API proxy: session cookies stay first-party and server components can forward them.
   async rewrites() {

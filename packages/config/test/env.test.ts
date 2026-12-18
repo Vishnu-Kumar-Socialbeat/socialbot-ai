@@ -57,7 +57,14 @@ describe('loadEnv', () => {
   });
 
   it('requires malware scanning and blocks private crawling in staging/production', () => {
-    const prod = { ...valid, APP_ENV: 'staging', COOKIE_SECURE: 'true' };
+    const prod = {
+      ...valid,
+      APP_ENV: 'staging',
+      COOKIE_SECURE: 'true',
+      STORAGE_DRIVER: 'gcs',
+      GCS_BUCKET_QUARANTINE: 'q',
+      GCS_BUCKET_CLEAN: 'c',
+    };
     expect(() => loadEnv(apiEnvSchema, prod)).toThrow(/MALWARE_SCANNER/);
     expect(() =>
       loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav', CRAWL_ALLOW_PRIVATE: 'true' }),
@@ -72,5 +79,24 @@ describe('loadEnv', () => {
     expect(() =>
       loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav', DATA_ENCRYPTION_KEY: key }),
     ).not.toThrow();
+  });
+
+  it('requires both buckets for gcs storage and refuses local disk in staging', () => {
+    expect(() => loadEnv(apiEnvSchema, { ...valid, STORAGE_DRIVER: 'gcs' })).toThrow(/GCS_BUCKET_QUARANTINE/);
+    const ok = loadEnv(apiEnvSchema, {
+      ...valid,
+      STORAGE_DRIVER: 'gcs',
+      GCS_BUCKET_QUARANTINE: 'sb-quarantine',
+      GCS_BUCKET_CLEAN: 'sb-clean',
+    });
+    expect(ok.STORAGE_DRIVER).toBe('gcs');
+    expect(() =>
+      loadEnv(apiEnvSchema, {
+        ...valid,
+        APP_ENV: 'staging',
+        DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+        MALWARE_SCANNER: 'clamav',
+      }),
+    ).toThrow(/STORAGE_DRIVER: use gcs/);
   });
 });

@@ -13,7 +13,11 @@ import { DB, ENV, LOGGER, REDIS } from './tokens.js';
       provide: LOGGER,
       inject: [ENV],
       useFactory: (env: ApiEnv): Logger =>
-        createLogger(env.LOG_LEVEL, env.APP_ENV === 'local' && env.NODE_ENV !== 'test'),
+        createLogger(
+          env.LOG_LEVEL,
+          // Pretty logs only in local development; containers (NODE_ENV=production) always log JSON.
+          env.APP_ENV === 'local' && env.NODE_ENV !== 'test' && env.NODE_ENV !== 'production',
+        ),
     },
     {
       provide: DB,

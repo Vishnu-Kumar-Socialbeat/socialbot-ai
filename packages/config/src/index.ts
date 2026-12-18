@@ -191,7 +191,10 @@ function crossChecks(env: Partial<ApiEnv>) {
   if (hardened && env.CRAWL_ALLOW_PRIVATE)
     issues.push('CRAWL_ALLOW_PRIVATE: not allowed in staging/production (SSRF protection)');
   if (env.STORAGE_DRIVER === 'gcs')
-    issues.push('STORAGE_DRIVER: gcs adapter is not implemented yet; use local');
+    for (const k of ['GCS_BUCKET_QUARANTINE', 'GCS_BUCKET_CLEAN'] as const)
+      if (!env[k]) issues.push(`${k}: required when STORAGE_DRIVER=gcs`);
+  if (hardened && env.STORAGE_DRIVER === 'local')
+    issues.push('STORAGE_DRIVER: use gcs in staging/production (Cloud Run disks are not persistent)');
   if (env.APP_ENV === 'production' && env.COOKIE_SECURE === false)
     issues.push('COOKIE_SECURE: must be true in production');
   if (issues.length) throw new EnvValidationError(issues);
