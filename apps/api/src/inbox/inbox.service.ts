@@ -677,11 +677,13 @@ export class InboxService {
   }
 
   async deleteCanned(a: AuthContext, id: string) {
-    await this.scope(a, (tx) =>
+    const gone = await this.scope(a, (tx) =>
       tx
         .delete(schema.cannedReplies)
-        .where(and(eq(schema.cannedReplies.id, id), eq(schema.cannedReplies.tenantId, a.tenant!.id))),
+        .where(and(eq(schema.cannedReplies.id, id), eq(schema.cannedReplies.tenantId, a.tenant!.id)))
+        .returning({ id: schema.cannedReplies.id }),
     );
+    if (!gone.length) throw new AppError('not_found', 'Reply not found.');
     return { ok: true };
   }
 }

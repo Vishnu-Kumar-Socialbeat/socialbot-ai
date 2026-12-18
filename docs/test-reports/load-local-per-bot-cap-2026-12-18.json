@@ -1,0 +1,40 @@
+{
+  "api": "http://localhost:4001",
+  "bots": 1,
+  "concurrency": 20,
+  "seconds": 15,
+  "steps": {
+    "session": {
+      "count": 29558,
+      "perSecond": 1969.3,
+      "p50ms": 6,
+      "p95ms": 13,
+      "p99ms": 30,
+      "status": {
+        "201": 1200,
+        "429": 28358
+      }
+    },
+    "message (full streamed answer)": {
+      "count": 1200,
+      "perSecond": 79.9,
+      "p50ms": 78,
+      "p95ms": 132,
+      "p99ms": 148,
+      "status": {
+        "200": 600,
+        "429": 600
+      }
+    },
+    "read transcript": {
+      "count": 600,
+      "perSecond": 40,
+      "p50ms": 18,
+      "p95ms": 23,
+      "p99ms": 28,
+      "status": {
+        "200": 600
+      }
+    }
+  }
+}
