@@ -7,3 +7,5 @@ export * from './widget.js';
 export * from './triggers.js';
 export * from './inbox.js';
 export * from './leads.js';
+export * from './analytics.js';
+export * from './dealers.js';

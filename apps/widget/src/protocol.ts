@@ -48,6 +48,8 @@ export type ParentToFrame =
       appearance: Appearance;
       conversationId: string | null;
       page: PageInfo;
+      /** Products for "Find a dealer"; absent/null when the workspace has no approved dealers. */
+      dealerProducts?: string[] | null;
     }
   | { sb: 1; type: 'token'; token: string }
   | { sb: 1; type: 'page'; page: PageInfo }
@@ -100,7 +102,11 @@ export function parseParentMessage(d: unknown): ParentToFrame | null {
         /^https?:\/\/[^/]+$/.test(m.apiOrigin) &&
         isAppearance(m.appearance) &&
         (m.conversationId === null || /^[0-9a-f-]{36}$/.test(m.conversationId)) &&
-        page(m.page)
+        page(m.page) &&
+        (m.dealerProducts == null ||
+          (Array.isArray(m.dealerProducts) &&
+            m.dealerProducts.length <= 100 &&
+            m.dealerProducts.every((x) => str(x, 60))))
         ? m
         : null;
     case 'token':

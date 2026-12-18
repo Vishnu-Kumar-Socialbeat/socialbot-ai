@@ -36,6 +36,7 @@ const state = {
   appearance: null as Appearance | null,
   conversationId: null as string | null,
   convState: 'new',
+  dealerProducts: null as string[] | null,
   lastSeq: 0,
   rendered: new Set<number>(),
   streaming: false,
@@ -69,6 +70,8 @@ window.addEventListener('message', (e) => {
     state.bot = m.bot;
     state.appearance = m.appearance;
     state.conversationId = m.conversationId;
+    state.dealerProducts = m.dealerProducts ?? null;
+    $('#dealers').hidden = !state.dealerProducts;
     applyAppearance(m.appearance);
     void restore().then(() => sendContext(m.page));
     return;
@@ -475,6 +478,126 @@ async function submitContact(f: HTMLFormElement, err: HTMLElement, submit: HTMLB
   }
 }
 
+const AVAILABILITY: Record<string, string> = {
+  in_stock: 'In stock',
+  limited: 'Limited stock',
+  out_of_stock: 'Out of stock',
+};
+interface DealerHit {
+  name: string;
+  address: string;
+  city: string;
+  pinCode: string | null;
+  phone: string | null;
+  availability: string | null;
+  lastConfirmed: string;
+}
+
+/** Dealer lookup: the visitor types a city or PIN. Their location is never requested. */
+function showDealerForm() {
+  if (log().querySelector('form.dealer')) return;
+  const f = document.createElement('form');
+  f.className = 'card dealer';
+  f.setAttribute('aria-label', 'Find a dealer');
+  f.noValidate = true;
+  const p = document.createElement('p');
+  p.textContent = 'Type your city or PIN code. We don’t use your location.';
+  const where = field('City or PIN code', 'text', 'where', { autocomplete: 'postal-code', maxlength: '80' });
+  const products = state.dealerProducts ?? [];
+  let productSel: HTMLSelectElement | null = null;
+  const parts: Node[] = [p, where];
+  if (products.length) {
+    const l = document.createElement('label');
+    l.textContent = 'Product';
+    productSel = document.createElement('select');
+    productSel.name = 'product';
+    for (const [v, t] of [['', 'Any product'], ...products.map((x) => [x, x])] as [string, string][]) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      productSel.append(o);
+    }
+    l.append(productSel);
+    parts.push(l);
+  }
+  const err = document.createElement('p');
+  err.className = 'error';
+  err.setAttribute('role', 'alert');
+  const results = document.createElement('ul');
+  results.className = 'results';
+  results.setAttribute('aria-live', 'polite');
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'primary';
+  submit.textContent = 'Search';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'linkbtn';
+  cancel.textContent = 'Close';
+  cancel.addEventListener('click', () => f.remove());
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.append(submit, cancel);
+  f.append(...parts, err, row, results);
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = (f.elements.namedItem('where') as HTMLInputElement).value.trim();
+    err.textContent = '';
+    if (raw.length < 2) {
+      err.textContent = 'Enter a city or a 6-digit PIN code.';
+      return;
+    }
+    const q = new URLSearchParams(/^\d{6}$/.test(raw) ? { pin: raw } : { city: raw });
+    if (productSel?.value) q.set('product', productSel.value);
+    submit.disabled = true;
+    void api(`/v1/widget/dealers?${q}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          err.textContent =
+            res.status === 422 ? 'Enter a city or a 6-digit PIN code.' : 'Search failed. Please try again.';
+          return;
+        }
+        const { dealers } = (await res.json()) as { dealers: DealerHit[] };
+        results.replaceChildren();
+        if (!dealers.length) {
+          const li = document.createElement('li');
+          li.textContent = `No dealers found for ${raw}. Try a nearby city or another PIN code.`;
+          results.append(li);
+          return;
+        }
+        for (const d of dealers) {
+          const li = document.createElement('li');
+          const name = document.createElement('strong');
+          name.textContent = d.name;
+          const addr = document.createElement('span');
+          addr.textContent = [d.address, d.city, d.pinCode].filter(Boolean).join(', ');
+          li.append(name, addr);
+          if (d.phone) {
+            const a = document.createElement('a');
+            a.href = `tel:${d.phone.replace(/[^+\d]/g, '')}`;
+            a.textContent = d.phone;
+            li.append(a);
+          }
+          const meta = document.createElement('small');
+          meta.textContent = [
+            d.availability ? (AVAILABILITY[d.availability] ?? null) : null,
+            `Details confirmed ${new Date(`${d.lastConfirmed}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          li.append(meta);
+          results.append(li);
+        }
+        announce(`${dealers.length} dealer${dealers.length === 1 ? '' : 's'} found.`);
+      })
+      .catch(() => (err.textContent = 'Search failed. Check your connection and try again.'))
+      .finally(() => (submit.disabled = false));
+  });
+  log().append(f);
+  log().scrollTop = log().scrollHeight;
+  (where.querySelector('input') as HTMLInputElement).focus();
+}
+
 function visitorTyping() {
   if (state.convState !== 'human_active' || !state.conversationId) return;
   const now = Date.now();
@@ -631,6 +754,7 @@ function wire() {
     visitorTyping();
   });
   $('#handoff').addEventListener('click', () => void requestHuman());
+  $('#dealers').addEventListener('click', showDealerForm);
   $('#close').addEventListener('click', () => toParent({ sb: 1, type: 'close' }));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') toParent({ sb: 1, type: 'close' });

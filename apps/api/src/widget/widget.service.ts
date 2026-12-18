@@ -32,6 +32,8 @@ interface ResolvedBot {
   appearance: BotAppearance;
   hosts: string[];
   triggers: PublicTrigger[];
+  /** Products offered in the "Find a dealer" form; null when the workspace has no approved dealers. */
+  dealerProducts?: string[] | null;
 }
 
 const CACHE_SECONDS = 60;
@@ -98,6 +100,7 @@ export class WidgetService {
         appearance: config.appearance,
         hosts: hosts.map((h) => h.hostname),
         triggers: await this.triggers.published(tx, r.tenant_id, r.bot_id),
+        dealerProducts: await this.dealerProducts(tx, r.tenant_id),
       };
     });
     await this.redis.set(widgetConfigCacheKey(publicId), JSON.stringify(resolved), 'EX', CACHE_SECONDS);
@@ -125,11 +128,21 @@ export class WidgetService {
     return u.origin;
   }
 
+  /** Distinct product labels across approved dealers, or null when there are none. */
+  private async dealerProducts(tx: Tx, tenantId: string): Promise<string[] | null> {
+    const { rows } = await tx.execute<{ any: boolean; products: string[] | null }>(sql`
+      select exists (select 1 from dealers where tenant_id = ${tenantId} and approved) as any,
+        (select array_agg(distinct p order by p) from dealers d, unnest(d.product_skus) p
+          where d.tenant_id = ${tenantId} and d.approved) as products`);
+    return rows[0]?.any ? (rows[0].products ?? []).slice(0, 100) : null;
+  }
+
   publicConfig(publicId: string, bot: ResolvedBot) {
     return {
       bot: publicId,
       appearance: bot.appearance,
       triggers: bot.triggers ?? [],
+      dealerLookup: bot.dealerProducts ? { products: bot.dealerProducts } : null,
       frameOrigin: this.env.WIDGET_ORIGIN,
     };
   }

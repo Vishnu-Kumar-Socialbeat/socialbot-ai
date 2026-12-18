@@ -40,6 +40,10 @@ Uploaded in the portal (PNG, JPG or WebP, 2 MB max; SVG refused). The API scans 
 - If nobody is online, a callback form opens instead: name (optional), phone or email (one required), a short message, and two separate consent boxes. Follow-up consent is required for a callback; marketing consent is optional and never pre-ticked. The wording is `CONSENT_NOTICE` in `@socialbot/contracts` (version `widget-consent-2026-12-v1`, pending owner approval, D-029); the widget keeps a copy and a unit test fails if they drift.
 - Live updates arrive over `GET /v1/widget/conversations/:id/events` (SSE over fetch, token in the header). The frame reconnects with backoff, re-reads missed messages by sequence number and never renders one twice. Visitor typing is sent at most every 4 s, only while a person owns the chat.
 
+## Find a dealer
+
+When the workspace has at least one approved dealer, the chat shows **Find a dealer**. The visitor types a city or a 6-digit PIN code and can pick a product; the frame calls `GET /v1/widget/dealers`. Only approved dealers are returned (max 10), with stock shown only if the client supplied it and the date the details were last confirmed. The visitor's location is never requested.
+
 ## Hosting the widget (CDN)
 
 Build: `WIDGET_API_ORIGIN=https://API_ORIGIN NODE_ENV=production pnpm --filter @socialbot/widget build` → `apps/widget/dist/`. The CDN must send the same headers as `apps/widget/scripts/serve.mjs`:

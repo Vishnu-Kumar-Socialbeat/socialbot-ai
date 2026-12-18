@@ -23,6 +23,7 @@ interface SessionResponse {
   visitorId: string;
   appearance: Appearance;
   triggers?: PublicTrigger[];
+  dealerLookup?: { products: string[] } | null;
   frameOrigin: string;
 }
 
@@ -295,6 +296,7 @@ declare global {
         appearance: session.appearance,
         conversationId: store.get(cKey),
         page: currentPage(),
+        dealerProducts: session.dealerLookup?.products ?? null,
       });
       if (isOpen) {
         post({ sb: 1, type: 'opened' });

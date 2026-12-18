@@ -5,6 +5,11 @@ const bool = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+/** Empty string means unset (z.coerce would turn it into 0). */
+const optionalNumber = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.coerce.number().min(0).optional(),
+);
 const optionalSecret = z
   .string()
   .optional()
@@ -70,6 +75,12 @@ export const apiEnvSchema = baseEnvSchema.extend({
   AI_CHAT_EFFORT: z.enum(['low', 'medium', 'high']).default('medium'),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(8192).default(1500),
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).max(300000).default(60000),
+  /**
+   * Optional, for the analytics cost estimate only (INR per million tokens). Set from the provider's current
+   * price list and your exchange rate; when unset, the dashboard shows token counts without a rupee estimate.
+   */
+  AI_COST_INR_PER_MTOK_INPUT: optionalNumber,
+  AI_COST_INR_PER_MTOK_OUTPUT: optionalNumber,
   AI_EMBEDDING_PROVIDER: z.enum(['openai', 'gemini', 'voyage', 'disabled']).default('disabled'),
   AI_EMBEDDING_MODEL: optionalSecret,
   AI_EMBEDDING_DIMENSIONS: z.coerce
