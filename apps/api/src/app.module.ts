@@ -15,6 +15,7 @@ import { LeadsModule } from './leads/leads.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { DealersModule } from './dealers/dealers.module.js';
 import { AdminModule } from './admin/admin.module.js';
+import { PrivacyModule } from './privacy/privacy.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { AdminModule } from './admin/admin.module.js';
     AnalyticsModule,
     DealersModule,
     AdminModule,
+    PrivacyModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],

@@ -1,3 +1,4 @@
+import { QuotaAlertService } from '../../src/billing/quota-alerts.service.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatEvent, ChatProvider, ChatRequest } from '../../src/ai/chat.js';
 import { CHAT } from '../../src/infra/tokens.js';
@@ -136,6 +137,30 @@ describe('grounded answers (test console)', () => {
       .send({ botId: o.botId, sessionId: crypto.randomUUID(), message: 'hello there' })
       .expect(402);
     expect(r.body.error.code).toBe('quota_exceeded');
+  });
+
+  it('emails owners once at 80% and 100% of the monthly AI allowance', async () => {
+    const o = await ready();
+    await ctx.owner.pool.query(
+      `update tenant_entitlements set limit_value = 2 where tenant_id = $1 and key = 'ai_sessions'`,
+      [o.me.activeTenant.id],
+    );
+    const sent = () => ctx.mail.outbox.filter((m) => m.to === o.email).map((m) => m.subject);
+    await o.chat('When do you deliver milk?', crypto.randomUUID()).expect(200);
+    await ctx.app.get(QuotaAlertService).drain();
+    expect(sent().filter((s) => /AI conversations/.test(s))).toEqual([]);
+    await o.chat('When do you deliver milk?', crypto.randomUUID()).expect(200);
+    await ctx.app.get(QuotaAlertService).drain();
+    expect(
+      sent()
+        .filter((s) => /AI conversations/.test(s))
+        .sort(),
+    ).toEqual(['80% of AI conversations used', 'Allowance used up: AI conversations']);
+    const audit = await ctx.owner.pool.query(
+      `select count(*)::int n from audit_events where tenant_id=$1 and action='quota.alert_sent'`,
+      [o.me.activeTenant.id],
+    );
+    expect(audit.rows[0].n).toBe(2);
   });
 
   it('rejects other tenants’ assistants and reports status', async () => {

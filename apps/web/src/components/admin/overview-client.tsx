@@ -17,7 +17,14 @@ interface Summary {
   failedPaymentEvents7d: number;
   waitingChats: number;
   activeSupportGrants: number;
+  queues: Record<string, { waiting: number; active: number; delayed: number; failed: number }>;
 }
+
+const QUEUE_LABEL: Record<string, string> = {
+  'knowledge-ingest': 'Knowledge processing',
+  'lead-summaries': 'Lead summaries',
+  'data-exports': 'Data exports',
+};
 
 const n = (v: number) => new Intl.NumberFormat('en-IN').format(v);
 
@@ -111,6 +118,41 @@ export function AdminOverview() {
                 note="Across all workspaces"
               />
               <Tile label="Active support grants" value={n(Number(s.activeSupportGrants))} />
+            </div>
+            <div className="card overflow-x-auto">
+              <table className="w-full min-w-[480px] text-left text-sm">
+                <caption className="p-3 text-left font-medium text-ink">Background jobs</caption>
+                <thead className="border-y border-line text-ink-3">
+                  <tr>
+                    <th scope="col" className="p-3 font-medium">
+                      Queue
+                    </th>
+                    <th scope="col" className="p-3 text-right font-medium">
+                      Waiting
+                    </th>
+                    <th scope="col" className="p-3 text-right font-medium">
+                      Running
+                    </th>
+                    <th scope="col" className="p-3 text-right font-medium">
+                      Delayed
+                    </th>
+                    <th scope="col" className="p-3 text-right font-medium">
+                      Failed
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(s.queues).map(([name, q]) => (
+                    <tr key={name} className="border-b border-line last:border-0">
+                      <td className="p-3">{QUEUE_LABEL[name] ?? name}</td>
+                      <td className="p-3 text-right tabular-nums">{n(q.waiting)}</td>
+                      <td className="p-3 text-right tabular-nums">{n(q.active)}</td>
+                      <td className="p-3 text-right tabular-nums">{n(q.delayed)}</td>
+                      <td className="p-3 text-right tabular-nums">{n(q.failed)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </section>
           <Link href="/admin/tenants" className="btn-secondary inline-flex">

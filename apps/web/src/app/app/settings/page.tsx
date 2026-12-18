@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { can } from '@socialbot/contracts';
 import { SettingsForm, type TenantData } from '@/components/portal/settings-form';
+import { PrivacySettings } from '@/components/portal/privacy-settings';
 import { SupportAccess } from '@/components/portal/support-access';
 import { getMe, serverApi } from '@/lib/server-api';
 
@@ -18,6 +19,7 @@ export default async function SettingsPage() {
     <div className="space-y-8">
       <SettingsForm initial={t.data} />
       <SupportAccess />
+      <PrivacySettings role={me.data.activeTenant!.role} workspaceName={me.data.activeTenant!.name} />
     </div>
   );
 }

@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { createdAt, id, ts, updatedAt } from './_common.js';
 
 export const tenantStatus = pgEnum('tenant_status', [
@@ -102,6 +112,8 @@ export const tenants = pgTable(
     gstin: text('gstin'),
     graceUntil: ts('grace_until'),
     suspendedAt: ts('suspended_at'),
+    /** Content purged after a confirmed workspace deletion; billing records are kept (D-034). */
+    deletedAt: ts('deleted_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -217,9 +229,35 @@ export const deletionRequests = pgTable(
     scope: text('scope').notNull(), // tenant | lead | visitor | source
     targetId: text('target_id'),
     requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
-    status: text('status').notNull().default('pending'),
+    status: text('status').notNull().default('pending'), // pending | scheduled | cancelled | completed | failed
+    /** Workspace deletions run after a cooling-off period; erasures run at once. */
+    executeAfter: ts('execute_after'),
+    /** Counts only (rows and files removed); never the erased values. */
+    result: jsonb('result').$type<Record<string, number>>(),
+    error: text('error'),
     completedAt: ts('completed_at'),
     createdAt: createdAt(),
   },
   (t) => [index('deletion_requests_tenant_idx').on(t.tenantId, t.status)],
+);
+
+export const exportJobs = pgTable(
+  'export_jobs',
+  {
+    id: id(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    status: text('status').notNull().default('pending'), // pending | running | ready | failed | expired
+    storageKey: text('storage_key'),
+    sizeBytes: integer('size_bytes'),
+    counts: jsonb('counts').$type<Record<string, number>>(),
+    error: text('error'),
+    expiresAt: ts('expires_at'),
+    downloadedAt: ts('downloaded_at'),
+    completedAt: ts('completed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('export_jobs_tenant_idx').on(t.tenantId, t.createdAt)],
 );

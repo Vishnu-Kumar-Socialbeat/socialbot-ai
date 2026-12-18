@@ -29,6 +29,7 @@
     "helmet": "^9.0.0",
     "ioredis": "^6.2.0",
     "ipaddr.js": "^2.5.0",
+    "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
     "node-html-parser": "^9.0.22",
     "nodemailer": "^10.6.7",

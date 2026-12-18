@@ -10,3 +10,4 @@ export * from './leads.js';
 export * from './analytics.js';
 export * from './dealers.js';
 export * from './admin.js';
+export * from './privacy.js';

@@ -5,6 +5,7 @@ import { BillingController } from './billing.controller.js';
 import { BillingService } from './billing.service.js';
 import type { PaymentGateway } from './gateway.js';
 import { RazorpayGateway } from './razorpay.gateway.js';
+import { QuotaAlertService } from './quota-alerts.service.js';
 import { UsageService } from './usage.service.js';
 
 @Global()
@@ -13,6 +14,7 @@ import { UsageService } from './usage.service.js';
   providers: [
     BillingService,
     UsageService,
+    QuotaAlertService,
     {
       provide: PAYMENTS,
       inject: [ENV],
@@ -28,6 +30,6 @@ import { UsageService } from './usage.service.js';
           : null,
     },
   ],
-  exports: [BillingService, UsageService],
+  exports: [BillingService, UsageService, QuotaAlertService],
 })
 export class BillingModule {}

@@ -25,6 +25,11 @@ export const PERMISSIONS = {
   'leads.export': ['owner', 'admin', 'sales'],
   'analytics.read': ['owner', 'admin', 'supervisor', 'analyst'],
   'audit.read': ['owner', 'admin'],
+  /** Full workspace export and workspace deletion: owner only. */
+  'data.export': ['owner'],
+  'data.delete_workspace': ['owner'],
+  /** Erase one person's data on request (DPDP / privacy requests). */
+  'data.erase': ['owner', 'admin'],
 } as const satisfies Record<string, readonly TenantRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

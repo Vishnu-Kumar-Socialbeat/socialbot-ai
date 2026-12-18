@@ -46,4 +46,14 @@ export class StorageService {
       rm(this.path('clean', key), { force: true }),
     ]);
   }
+
+  /** Removes every object of one workspace (both zones). Used only by the workspace purge. */
+  async removeTenant(tenantId: string) {
+    if (!/^[0-9a-f-]{36}$/.test(tenantId)) throw new Error('invalid tenant id');
+    await Promise.all(
+      (['quarantine', 'clean'] as const).map((z) =>
+        rm(resolve(this.root, z, tenantId), { recursive: true, force: true }),
+      ),
+    );
+  }
 }

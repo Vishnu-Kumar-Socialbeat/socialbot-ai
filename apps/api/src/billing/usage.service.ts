@@ -3,6 +3,7 @@ import { schema, type Tx } from '@socialbot/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { AppError } from '../common/app-error.js';
 import { EntitlementsService } from '../tenants/entitlements.service.js';
+import { QuotaAlertService } from './quota-alerts.service.js';
 
 type Metric = (typeof schema.usageMetric.enumValues)[number];
 
@@ -28,7 +29,10 @@ export interface ConsumeResult {
  */
 @Injectable()
 export class UsageService {
-  constructor(private readonly ents: EntitlementsService) {}
+  constructor(
+    private readonly ents: EntitlementsService,
+    private readonly alerts: QuotaAlertService,
+  ) {}
 
   async consume(
     tx: Tx,
@@ -100,6 +104,8 @@ export class UsageService {
         ...(crossed100 ? { warned100At: new Date() } : {}),
       })
       .where(eq(schema.usageCounters.id, counter!.id));
+    if (crossed80) this.alerts.later(tenantId, metric, 80, start);
+    if (crossed100) this.alerts.later(tenantId, metric, 100, start);
     return { allowed: true, used, limit, duplicate: false, crossed80, crossed100 };
   }
 

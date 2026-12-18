@@ -9,6 +9,10 @@ import type { AuthContext } from '../auth/auth.types.js';
 import { widgetConfigCacheKey } from '../bots/bots.service.js';
 import { AppError } from '../common/app-error.js';
 import { DB, ENV, REDIS } from '../infra/tokens.js';
+import { INGEST_QUEUE_NAME } from '../knowledge/ingestion.queue.js';
+import { SUMMARY_QUEUE_NAME } from '../leads/summary.queue.js';
+import { EXPORT_QUEUE_NAME } from '../privacy/export.queue.js';
+import { Queue } from 'bullmq';
 
 const PAGE = 25;
 const NOT_FOUND = 'That workspace does not exist.';
@@ -31,6 +35,31 @@ export class AdminService {
     return this.dbh.db;
   }
 
+  /** Background queue depth: waiting, delayed and failed jobs per queue (a backlog alert signal). */
+  async queues() {
+    const out: Record<string, { waiting: number; active: number; delayed: number; failed: number }> = {};
+    const conn = this.redis.duplicate({ maxRetriesPerRequest: null });
+    try {
+      for (const name of [INGEST_QUEUE_NAME, SUMMARY_QUEUE_NAME, EXPORT_QUEUE_NAME]) {
+        const q = new Queue(name, { connection: conn });
+        try {
+          const c = await q.getJobCounts('waiting', 'active', 'delayed', 'failed');
+          out[name] = {
+            waiting: c.waiting ?? 0,
+            active: c.active ?? 0,
+            delayed: c.delayed ?? 0,
+            failed: c.failed ?? 0,
+          };
+        } finally {
+          await q.close();
+        }
+      }
+    } finally {
+      await conn.quit().catch(() => undefined);
+    }
+    return out;
+  }
+
   async summary() {
     const { rows } = await this.db.execute<{ s: Record<string, unknown> }>(
       sql`select admin_platform_summary() as s`,
@@ -44,6 +73,7 @@ export class AdminService {
     const outRate = this.env.AI_COST_INR_PER_MTOK_OUTPUT;
     return {
       ...s,
+      queues: await this.queues(),
       aiTokensMonth: { input, output },
       // Only when the operator set both rates; otherwise the console says the rates are not configured.
       aiCostEstimateInr:
