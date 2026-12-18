@@ -47,6 +47,10 @@ export const apiEnvSchema = baseEnvSchema.extend({
   RAZORPAY_KEY_ID: optionalSecret,
   RAZORPAY_KEY_SECRET: optionalSecret,
   RAZORPAY_WEBHOOK_SECRET: optionalSecret,
+  RAZORPAY_API_BASE: z.url().default('https://api.razorpay.com/v1'),
+  /** GST in basis points added to plan prices at checkout (prices are stored excluding GST). */
+  GST_RATE_BPS: z.coerce.number().int().min(0).max(5000).default(1800),
+  BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(60).default(7),
 
   // AI providers (M2). Absent => AI answering disabled.
   AI_CHAT_PROVIDER: z.enum(['anthropic', 'openai', 'gemini', 'disabled']).default('disabled'),

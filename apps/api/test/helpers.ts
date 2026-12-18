@@ -3,7 +3,12 @@ import type { INestApplication } from '@nestjs/common';
 import { createDb, seedPlans, type DbHandle } from '@socialbot/db';
 import { Redis } from 'ioredis';
 import request from 'supertest';
-import { createApp } from '../src/bootstrap.js';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { AppModule } from '../src/app.module.js';
+import { APP_OPTIONS, configureApp } from '../src/bootstrap.js';
+import { PAYMENTS } from '../src/infra/tokens.js';
+import type { PaymentGateway } from '../src/billing/gateway.js';
 import { MailService } from '../src/mail/mail.service.js';
 
 export interface TestCtx {
@@ -20,9 +25,12 @@ export async function resetRateLimits() {
   await redis.quit();
 }
 
-export async function setup(): Promise<TestCtx> {
+export async function setup(opts: { payments?: PaymentGateway | null } = {}): Promise<TestCtx> {
   await resetRateLimits();
-  const app = await createApp();
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  if (opts.payments !== undefined) builder = builder.overrideProvider(PAYMENTS).useValue(opts.payments);
+  const mod = await builder.compile();
+  const app = configureApp(mod.createNestApplication<NestExpressApplication>(APP_OPTIONS));
   await app.init();
   const owner = createDb(process.env.MIGRATION_DATABASE_URL!, { max: 2 });
   await seedPlans(owner.db);

@@ -15,6 +15,20 @@
       "when": 1797581554682,
       "tag": "0001_rls_and_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797582315675,
+      "tag": "0002_billing_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797582351565,
+      "tag": "0003_payment_resolver",
+      "breakpoints": true
     }
   ]
 }

@@ -10,12 +10,19 @@ import { requestIdMiddleware } from './common/request-context.js';
 import type { Logger } from './common/logger.js';
 import { ENV, LOGGER } from './infra/tokens.js';
 
+export const APP_OPTIONS = {
+  rawBody: true, // needed for webhook signature verification
+  bodyParser: true,
+  logger: ['error', 'warn'] as ('error' | 'warn')[],
+};
+
 export async function createApp() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    rawBody: true, // needed for webhook signature verification
-    bodyParser: true,
-    logger: ['error', 'warn'],
-  });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, APP_OPTIONS);
+  return configureApp(app);
+}
+
+/** Shared HTTP configuration (used by main and by tests that override providers). */
+export function configureApp(app: NestExpressApplication) {
   const env = app.get<ApiEnv>(ENV);
   const log = app.get<Logger>(LOGGER);
   if (env.TRUST_PROXY) app.set('trust proxy', 1);

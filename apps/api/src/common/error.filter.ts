@@ -51,7 +51,8 @@ export class ErrorFilter implements ExceptionFilter {
         requestId,
       };
     }
-    if (status >= 500) this.log.error({ err: exception, requestId, path: req.path }, 'request failed');
+    if (status >= 500 && !(exception instanceof AppError && exception.code !== 'internal_error'))
+      this.log.error({ err: exception, requestId, path: req.path }, 'request failed');
     if (res.headersSent) return;
     res.status(status).json({ error: body });
   }
