@@ -1,7 +1,7 @@
 import { hash } from '@node-rs/argon2';
 import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { createDb, schema } from '../src/index.js';
+import { createDb, schema, seedPlans } from '../src/index.js';
 import { DEMO_TENANTS, PLAN_SEED } from '../src/seed-data.js';
 
 /** Seeds run as the owner role (RLS not forced for the owner). Idempotent. */
@@ -19,33 +19,7 @@ const { db, close } = createDb(url, { max: 1 });
 const demoPassword = process.env.SEED_DEMO_PASSWORD ?? randomBytes(12).toString('base64url');
 
 try {
-  for (const p of PLAN_SEED) {
-    const { entitlements, ...plan } = p;
-    await db
-      .insert(schema.plans)
-      .values({ ...plan, features: [...plan.features], isProposed: true })
-      .onConflictDoUpdate({
-        target: schema.plans.id,
-        set: {
-          name: plan.name,
-          description: plan.description,
-          features: [...plan.features],
-          sortOrder: plan.sortOrder,
-        },
-      });
-    for (const [key, limit] of Object.entries(entitlements)) {
-      const isFeature = key.startsWith('feature.');
-      await db
-        .insert(schema.planEntitlements)
-        .values({
-          planId: p.id,
-          key,
-          limitValue: isFeature ? null : limit,
-          enabled: isFeature ? limit === 1 : true,
-        })
-        .onConflictDoNothing();
-    }
-  }
+  await seedPlans(db);
 
   const passwordHash = await hash(demoPassword);
   for (const t of DEMO_TENANTS) {

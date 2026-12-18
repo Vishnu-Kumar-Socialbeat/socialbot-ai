@@ -54,3 +54,4 @@ export async function withScope<T>(db: Db, ctx: ScopeContext, fn: (tx: Tx) => Pr
 
 export const withTenant = <T>(db: Db, tenantId: string, fn: (tx: Tx) => Promise<T>) =>
   withScope(db, { tenantId }, fn);
+export * from './seed-plans.js';

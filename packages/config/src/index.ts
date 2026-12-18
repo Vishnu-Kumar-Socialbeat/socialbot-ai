@@ -32,7 +32,8 @@ export const apiEnvSchema = baseEnvSchema.extend({
   COOKIE_SECURE: bool,
   TRUST_PROXY: bool,
 
-  // Email (SMTP adapter). Mailpit locally.
+  // Email (SMTP adapter). Mailpit locally. 'memory' is for automated tests only.
+  EMAIL_TRANSPORT: z.enum(['smtp', 'memory']).default('smtp'),
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().default(1025),
   SMTP_USER: optionalSecret,
@@ -124,6 +125,8 @@ function crossChecks(env: Partial<ApiEnv>) {
       if (!env[modelKey]) issues.push(`${modelKey}: required when ${sel}=${p} (no hard-coded model ids)`);
     }
   }
+  if (env.EMAIL_TRANSPORT === 'memory' && (env.APP_ENV === 'production' || env.APP_ENV === 'staging'))
+    issues.push('EMAIL_TRANSPORT: memory transport is not allowed in staging/production');
   if (env.APP_ENV === 'production' && env.COOKIE_SECURE === false)
     issues.push('COOKIE_SECURE: must be true in production');
   if (issues.length) throw new EnvValidationError(issues);

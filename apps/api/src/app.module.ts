@@ -3,9 +3,11 @@ import { APP_FILTER } from '@nestjs/core';
 import { ErrorFilter } from './common/error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { InfraModule } from './infra/infra.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { TenantsModule } from './tenants/tenants.module.js';
 
 @Module({
-  imports: [InfraModule],
+  imports: [InfraModule, AuthModule, TenantsModule],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],
 })
