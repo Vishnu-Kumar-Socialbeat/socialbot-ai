@@ -1,0 +1,53 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env:
+          POSTGRES_PASSWORD: postgres_ci_only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 30
+      redis:
+        image: redis:7.4-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+    env:
+      BOOTSTRAP_DATABASE_URL: postgres://postgres:postgres_ci_only@localhost:5432/postgres
+      MIGRATION_DATABASE_URL: postgres://socialbot_owner:socialbot_owner_dev@localhost:5432/socialbot_test
+      TEST_MIGRATION_DATABASE_URL: postgres://socialbot_owner:socialbot_owner_dev@localhost:5432/socialbot_test
+      TEST_DATABASE_URL: postgres://socialbot_app:socialbot_app_dev@localhost:5432/socialbot_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Bootstrap and migrate test database
+        run: |
+          pnpm --filter @socialbot/db bootstrap socialbot_test
+          pnpm db:migrate
+      - run: pnpm test:integration
+      - run: pnpm build
+      - name: Dependency audit (high and critical)
+        run: pnpm audit --audit-level high
+        continue-on-error: true

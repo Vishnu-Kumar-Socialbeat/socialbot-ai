@@ -1,0 +1,142 @@
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .optional()
+  .transform((v) => v === 'true' || v === '1');
+
+const optionalSecret = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim().length > 0 ? v : undefined));
+
+/** Shared by every server-side process. */
+export const baseEnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_ENV: z.enum(['local', 'ci', 'staging', 'production']).default('local'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  DATABASE_URL: z.url().refine((u) => u.startsWith('postgres'), 'DATABASE_URL must be a postgres URL'),
+  REDIS_URL: z.url().refine((u) => u.startsWith('redis'), 'REDIS_URL must be a redis URL'),
+});
+
+export const apiEnvSchema = baseEnvSchema.extend({
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  /** Public origin of the web app, used for CORS, email links and cookie domain checks. */
+  WEB_ORIGIN: z.url(),
+  /** Public origin of this API (used in emails and widget snippets). */
+  API_ORIGIN: z.url(),
+  /** Origin that serves widget loader/iframe. */
+  WIDGET_ORIGIN: z.url(),
+  /** 32+ byte secret for signing session cookies, CSRF and widget tokens. */
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
+  COOKIE_SECURE: bool,
+  TRUST_PROXY: bool,
+
+  // Email (SMTP adapter). Mailpit locally.
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().default(1025),
+  SMTP_USER: optionalSecret,
+  SMTP_PASSWORD: optionalSecret,
+  SMTP_SECURE: bool,
+  EMAIL_FROM: z.string().min(3),
+
+  // Payments (Razorpay). Absent => billing checkout disabled, clearly reported by /v1/billing/status.
+  PAYMENTS_PROVIDER: z.enum(['razorpay', 'disabled']).default('disabled'),
+  PAYMENTS_MODE: z.enum(['test', 'live']).default('test'),
+  RAZORPAY_KEY_ID: optionalSecret,
+  RAZORPAY_KEY_SECRET: optionalSecret,
+  RAZORPAY_WEBHOOK_SECRET: optionalSecret,
+
+  // AI providers (M2). Absent => AI answering disabled.
+  AI_CHAT_PROVIDER: z.enum(['anthropic', 'openai', 'gemini', 'disabled']).default('disabled'),
+  AI_CHAT_MODEL: optionalSecret,
+  AI_CHAT_FALLBACK_PROVIDER: z.enum(['anthropic', 'openai', 'gemini', 'none']).default('none'),
+  AI_CHAT_FALLBACK_MODEL: optionalSecret,
+  AI_EMBEDDING_PROVIDER: z.enum(['openai', 'gemini', 'voyage', 'disabled']).default('disabled'),
+  AI_EMBEDDING_MODEL: optionalSecret,
+  AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().default(1024),
+  ANTHROPIC_API_KEY: optionalSecret,
+  OPENAI_API_KEY: optionalSecret,
+  OPENAI_BASE_URL: optionalSecret,
+  GEMINI_API_KEY: optionalSecret,
+  VOYAGE_API_KEY: optionalSecret,
+
+  // Storage
+  STORAGE_DRIVER: z.enum(['local', 'gcs']).default('local'),
+  STORAGE_LOCAL_DIR: z.string().default('.data/storage'),
+  GCS_BUCKET_QUARANTINE: optionalSecret,
+  GCS_BUCKET_CLEAN: optionalSecret,
+});
+
+export type BaseEnv = z.infer<typeof baseEnvSchema>;
+export type ApiEnv = z.infer<typeof apiEnvSchema>;
+
+export class EnvValidationError extends Error {
+  constructor(public readonly issues: string[]) {
+    super(`Invalid environment configuration:\n  - ${issues.join('\n  - ')}`);
+    this.name = 'EnvValidationError';
+  }
+}
+
+/** Parse and validate env. Throws with a readable list of problems (never echoes values). */
+export function loadEnv<S extends z.ZodType>(
+  schema: S,
+  source: Record<string, string | undefined> = process.env,
+): z.infer<S> {
+  const res = schema.safeParse(source);
+  if (!res.success) {
+    throw new EnvValidationError(
+      res.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
+    );
+  }
+  const env = res.data as z.infer<S> & Partial<ApiEnv>;
+  crossChecks(env);
+  return env;
+}
+
+function crossChecks(env: Partial<ApiEnv>) {
+  const issues: string[] = [];
+  if (env.PAYMENTS_PROVIDER === 'razorpay') {
+    for (const k of ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const) {
+      if (!env[k]) issues.push(`${k}: required when PAYMENTS_PROVIDER=razorpay`);
+    }
+    if (env.PAYMENTS_MODE === 'live' && env.APP_ENV !== 'production') {
+      issues.push('PAYMENTS_MODE: live payments are only allowed when APP_ENV=production');
+    }
+    if (env.RAZORPAY_KEY_ID && env.PAYMENTS_MODE === 'test' && !env.RAZORPAY_KEY_ID.startsWith('rzp_test_')) {
+      issues.push('RAZORPAY_KEY_ID: test mode requires an rzp_test_ key');
+    }
+  }
+  const keyFor: Record<string, keyof ApiEnv> = {
+    anthropic: 'ANTHROPIC_API_KEY',
+    openai: 'OPENAI_API_KEY',
+    gemini: 'GEMINI_API_KEY',
+    voyage: 'VOYAGE_API_KEY',
+  };
+  for (const [sel, modelKey] of [
+    ['AI_CHAT_PROVIDER', 'AI_CHAT_MODEL'],
+    ['AI_EMBEDDING_PROVIDER', 'AI_EMBEDDING_MODEL'],
+  ] as const) {
+    const p = env[sel];
+    if (p && p !== 'disabled') {
+      const k = keyFor[p];
+      if (k && !env[k]) issues.push(`${k}: required when ${sel}=${p}`);
+      if (!env[modelKey]) issues.push(`${modelKey}: required when ${sel}=${p} (no hard-coded model ids)`);
+    }
+  }
+  if (env.APP_ENV === 'production' && env.COOKIE_SECURE === false)
+    issues.push('COOKIE_SECURE: must be true in production');
+  if (issues.length) throw new EnvValidationError(issues);
+}
+
+/** Summarise which optional integrations are configured, without exposing values. */
+export function integrationStatus(env: ApiEnv) {
+  return {
+    payments:
+      env.PAYMENTS_PROVIDER === 'disabled' ? 'disabled' : `${env.PAYMENTS_PROVIDER}:${env.PAYMENTS_MODE}`,
+    aiChat: env.AI_CHAT_PROVIDER,
+    aiEmbeddings: env.AI_EMBEDDING_PROVIDER,
+    email: env.SMTP_HOST ? 'smtp' : 'disabled',
+    storage: env.STORAGE_DRIVER,
+  } as const;
+}
