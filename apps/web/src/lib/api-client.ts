@@ -66,3 +66,67 @@ export async function api<T>(
   }
   return data as T;
 }
+
+async function errorFrom(res: Response) {
+  const data = (await res.json().catch(() => null)) as Partial<ErrorEnvelope> | null;
+  const e = data?.error;
+  if (e?.code === 'csrf_failed') csrf = null;
+  return new ApiError(
+    res.status,
+    e?.code ?? 'internal_error',
+    e?.message ?? 'Something went wrong.',
+    e?.details ?? [],
+    e?.requestId,
+  );
+}
+
+/** Multipart upload (browser sets the boundary). */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  const t = await ensureCsrf();
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: 'POST',
+      body: form,
+      credentials: 'same-origin',
+      headers: t ? { 'x-csrf-token': t } : {},
+    });
+  } catch {
+    throw new ApiError(0, 'network', 'Upload failed. Check your connection and try again.');
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()) as T;
+}
+
+/** POST that answers with Server-Sent Events; calls onEvent for each event until the stream ends. */
+export async function apiStream(
+  path: string,
+  body: unknown,
+  onEvent: (event: string, data: unknown) => void,
+  signal?: AbortSignal,
+) {
+  const t = await ensureCsrf();
+  const res = await fetch(`/api${path}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', ...(t ? { 'x-csrf-token': t } : {}) },
+    signal,
+  });
+  if (!res.ok || !res.body) throw await errorFrom(res);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += value;
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const ev = block.match(/^event: (.+)$/m)?.[1];
+      const data = block.match(/^data: (.+)$/m)?.[1];
+      if (ev && data) onEvent(ev, JSON.parse(data));
+    }
+  }
+}

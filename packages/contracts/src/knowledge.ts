@@ -26,3 +26,14 @@ export const FaqRequest = z.object({
 export const EditTextRequest = z.object({ text: z.string().trim().min(1).max(2_000_000) });
 
 export const KnowledgeSearchRequest = z.object({ botId: z.uuid(), query: z.string().trim().min(2).max(500) });
+
+export const TestChatRequest = z.object({
+  botId: z.uuid(),
+  /** Client-generated id for this console conversation; one AI session is metered per id. */
+  sessionId: z.uuid(),
+  message: z.string().trim().min(1).max(2000),
+  history: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) }))
+    .max(20)
+    .default([]),
+});

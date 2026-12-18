@@ -58,6 +58,10 @@ export const apiEnvSchema = baseEnvSchema.extend({
   AI_CHAT_MODEL: optionalSecret,
   AI_CHAT_FALLBACK_PROVIDER: z.enum(['anthropic', 'openai', 'gemini', 'none']).default('none'),
   AI_CHAT_FALLBACK_MODEL: optionalSecret,
+  /** Reasoning effort for chat answers (Anthropic models that support output_config.effort). */
+  AI_CHAT_EFFORT: z.enum(['low', 'medium', 'high']).default('medium'),
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(8192).default(1500),
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).max(300000).default(60000),
   AI_EMBEDDING_PROVIDER: z.enum(['openai', 'gemini', 'voyage', 'disabled']).default('disabled'),
   AI_EMBEDDING_MODEL: optionalSecret,
   AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().default(1024),

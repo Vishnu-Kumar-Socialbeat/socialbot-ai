@@ -7,6 +7,7 @@ export function PortalNav({ role }: { role: TenantRole | null }) {
   const path = usePathname();
   const items = [
     { href: '/app', label: 'Overview', show: true },
+    { href: '/app/knowledge', label: 'Knowledge & testing', show: can(role, 'knowledge.read') },
     { href: '/app/billing', label: 'Billing & usage', show: can(role, 'billing.read') },
     { href: '/app/team', label: 'Team', show: can(role, 'members.read') },
     { href: '/app/settings', label: 'Settings', show: can(role, 'tenant.update') },

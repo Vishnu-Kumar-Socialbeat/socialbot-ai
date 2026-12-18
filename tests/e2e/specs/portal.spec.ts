@@ -35,7 +35,7 @@ test('signup → verify email → onboarding → billing → team → settings �
   await page.getByLabel('Work email').fill(`agent+${stamp}@e2e.socialbot.test`);
   await page.getByRole('button', { name: 'Send invite' }).click();
   // Workspace has no active plan, so seats are unprovisioned and the API must refuse (fail-closed).
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('div[role="alert"]:not(#__next-route-announcer__)')).toBeVisible();
 
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByLabel(/GSTIN/).fill('INVALID');
@@ -62,7 +62,7 @@ test('sign in with wrong password shows an error, then succeeds', async ({ page 
   await page.getByLabel('Email').fill(owner);
   await page.getByLabel('Password').fill('wrong-password-123');
   await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('div[role="alert"]:not(#__next-route-announcer__)')).toBeVisible();
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: /sign in/i }).click();
   await page.waitForURL(/\/app$/);

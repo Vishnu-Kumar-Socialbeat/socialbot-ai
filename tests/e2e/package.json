@@ -6,6 +6,9 @@
     "e2e": "playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "^1.57.0"
+    "@playwright/test": "^1.57.0",
+    "@types/pg": "^8.23.1",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1"
   }
 }
