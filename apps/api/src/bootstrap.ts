@@ -25,7 +25,7 @@ export async function createApp() {
 export function configureApp(app: NestExpressApplication) {
   const env = app.get<ApiEnv>(ENV);
   const log = app.get<Logger>(LOGGER);
-  if (env.TRUST_PROXY) app.set('trust proxy', 1);
+  if (env.TRUST_PROXY > 0) app.set('trust proxy', env.TRUST_PROXY);
   app.disable('x-powered-by');
   app.useBodyParser('json', { limit: '256kb' });
   app.use(requestIdMiddleware);

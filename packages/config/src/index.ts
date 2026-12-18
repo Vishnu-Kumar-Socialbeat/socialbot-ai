@@ -30,7 +30,8 @@ export const apiEnvSchema = baseEnvSchema.extend({
   /** 32+ byte secret for signing session cookies, CSRF and widget tokens. */
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   COOKIE_SECURE: bool,
-  TRUST_PROXY: bool,
+  /** Number of trusted proxy hops in front of the API (web rewrite + load balancer). 0 = none. */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 
   // Email (SMTP adapter). Mailpit locally. 'memory' is for automated tests only.
   EMAIL_TRANSPORT: z.enum(['smtp', 'memory']).default('smtp'),

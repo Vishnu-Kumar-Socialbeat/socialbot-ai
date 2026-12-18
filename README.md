@@ -46,6 +46,16 @@ pnpm test:integration                        # needs docker compose services; us
 pnpm build
 ```
 
+### Browser tests (Playwright, Chrome)
+
+Run the stack first: API on :4000 (`node apps/api/dist/main.js` with your `.env`), web on :3000 (`pnpm --filter @socialbot/web build && pnpm --filter @socialbot/web start`) and Mailpit on :1025/:8025 (docker compose). Then:
+
+```bash
+pnpm --filter @socialbot/e2e exec playwright test
+```
+
+Uses the installed Google Chrome (`E2E_CHROME_CHANNEL=chrome`). Override `E2E_BASE_URL` and `E2E_MAILPIT_URL` if your ports differ. The tests create throwaway workspaces in your local database.
+
 ## Environment variables
 
 Names only; see `.env.example` and `packages/config/src/index.ts` for validation rules.

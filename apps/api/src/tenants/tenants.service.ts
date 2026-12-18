@@ -84,6 +84,7 @@ export class TenantsService {
         .from(schema.invitations)
         .where(
           and(
+            eq(schema.invitations.tenantId, a.tenant!.id),
             isNull(schema.invitations.acceptedAt),
             isNull(schema.invitations.revokedAt),
             gt(schema.invitations.expiresAt, new Date()),
