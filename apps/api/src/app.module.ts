@@ -14,6 +14,7 @@ import { InboxModule } from './inbox/inbox.module.js';
 import { LeadsModule } from './leads/leads.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { DealersModule } from './dealers/dealers.module.js';
+import { AdminModule } from './admin/admin.module.js';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { DealersModule } from './dealers/dealers.module.js';
     LeadsModule,
     AnalyticsModule,
     DealersModule,
+    AdminModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],

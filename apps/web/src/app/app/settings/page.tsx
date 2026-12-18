@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { can } from '@socialbot/contracts';
 import { SettingsForm, type TenantData } from '@/components/portal/settings-form';
+import { SupportAccess } from '@/components/portal/support-access';
 import { getMe, serverApi } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Workspace settings' };
@@ -13,5 +14,10 @@ export default async function SettingsPage() {
   const t = await serverApi<TenantData>('/tenant');
   if (!t.ok)
     return <p className="text-ink-2">Settings are unavailable right now. Please refresh in a minute.</p>;
-  return <SettingsForm initial={t.data} />;
+  return (
+    <div className="space-y-8">
+      <SettingsForm initial={t.data} />
+      <SupportAccess />
+    </div>
+  );
 }

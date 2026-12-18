@@ -10,6 +10,9 @@ import type { AuthContext } from './auth.types.js';
 export const SESSION_COOKIE = 'sb_session';
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 
+/** A TOTP check counts for 12 hours of the session, then platform pages ask again. */
+export const MFA_MAX_AGE_MS = 12 * 3600_000;
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -71,6 +74,13 @@ export class SessionService {
     }
   }
 
+  async markMfaVerified(sessionId: string) {
+    await this.dbh.db
+      .update(schema.sessions)
+      .set({ mfaVerifiedAt: new Date() })
+      .where(eq(schema.sessions.id, sessionId));
+  }
+
   async setActiveTenant(sessionId: string, tenantId: string | null) {
     await this.dbh.db
       .update(schema.sessions)
@@ -125,6 +135,11 @@ export class SessionService {
         name: row.u.name,
         emailVerified: !!row.u.emailVerifiedAt,
         platformRole: row.u.platformRole,
+        mfaEnabled: !!row.u.mfaEnabledAt,
+        mfaVerified:
+          !!row.u.mfaEnabledAt &&
+          !!row.s.mfaVerifiedAt &&
+          Date.now() - row.s.mfaVerifiedAt.getTime() < MFA_MAX_AGE_MS,
       },
       tenant,
     };

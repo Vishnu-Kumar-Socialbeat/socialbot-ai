@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common'
 import {
   ForgotPasswordRequest,
   LoginRequest,
+  MfaCodeRequest,
   RegisterRequest,
   ResendVerificationRequest,
   ResetPasswordRequest,
@@ -18,6 +19,7 @@ import { AuthService } from './auth.service.js';
 import { RequireAuth } from './auth.guard.js';
 import { CurrentAuth } from './current.js';
 import type { AuthContext } from './auth.types.js';
+import { MfaService } from './mfa.service.js';
 import { SessionService } from './session.service.js';
 
 const meta = (req: Request) => ({ ip: req.ip, userAgent: req.header('user-agent') });
@@ -32,6 +34,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly sessions: SessionService,
     private readonly rl: RateLimitService,
+    private readonly mfa: MfaService,
   ) {}
 
   @Post('auth/register')
@@ -113,6 +116,33 @@ export class AuthController {
       tenants: await this.auth.listTenants(a.user.id),
       csrfToken: a.csrfToken,
     };
+  }
+
+  /** Authenticator app (TOTP). Required for platform staff; available to every account. */
+  @Post('me/mfa/setup')
+  @HttpCode(200)
+  @RequireAuth()
+  async mfaSetup(@CurrentAuth() a: AuthContext) {
+    await this.rl.hit(`mfa:setup:${a.user.id}`, 10, 3600);
+    return this.mfa.setup(a);
+  }
+
+  @Post('me/mfa/enable')
+  @HttpCode(200)
+  @RequireAuth()
+  async mfaEnable(@CurrentAuth() a: AuthContext, @Body() body: unknown, @Req() req: Request) {
+    await this.rl.hit(`mfa:try:${a.user.id}`, 10, 900);
+    const { code } = parse(MfaCodeRequest, body);
+    return this.mfa.enable(a, code, req.requestId);
+  }
+
+  @Post('auth/mfa/verify')
+  @HttpCode(200)
+  @RequireAuth()
+  async mfaVerify(@CurrentAuth() a: AuthContext, @Body() body: unknown, @Req() req: Request) {
+    await this.rl.hit(`mfa:try:${a.user.id}`, 10, 900);
+    const { code } = parse(MfaCodeRequest, body);
+    return this.mfa.verify(a, code, req.requestId);
   }
 
   @Post('me/switch-tenant')

@@ -9,6 +9,8 @@ export interface AuthContext {
     name: string;
     emailVerified: boolean;
     platformRole: 'none' | 'platform_admin' | 'finance' | 'support';
+    mfaEnabled: boolean;
+    mfaVerified: boolean;
   };
   tenant: { id: string; name: string; slug: string; status: string; role: TenantRole } | null;
 }

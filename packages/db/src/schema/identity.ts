@@ -33,7 +33,9 @@ export const users = pgTable(
     phone: text('phone'),
     emailVerifiedAt: ts('email_verified_at'),
     platformRole: platformRole('platform_role').notNull().default('none'),
+    /** AES-256-GCM encrypted TOTP secret (base32). Pending until mfaEnabledAt is set. */
     mfaSecretEnc: text('mfa_secret_enc'),
+    mfaEnabledAt: ts('mfa_enabled_at'),
     lastLoginAt: ts('last_login_at'),
     disabledAt: ts('disabled_at'),
     createdAt: createdAt(),
@@ -56,6 +58,8 @@ export const sessions = pgTable(
     userAgent: text('user_agent'),
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
+    /** Set when the user passed a TOTP check in this session (required for platform admin routes). */
+    mfaVerifiedAt: ts('mfa_verified_at'),
     createdAt: createdAt(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
@@ -172,9 +176,8 @@ export const supportAccessGrants = pgTable(
     tenantId: uuid('tenant_id')
       .notNull()
       .references(() => tenants.id, { onDelete: 'cascade' }),
-    supportUserId: uuid('support_user_id')
-      .notNull()
-      .references(() => users.id),
+    /** null = any member of the platform support team. */
+    supportUserId: uuid('support_user_id').references(() => users.id),
     approvedBy: uuid('approved_by').references(() => users.id),
     reason: text('reason').notNull(),
     scope: text('scope').notNull().default('metadata'),

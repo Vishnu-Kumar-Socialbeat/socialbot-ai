@@ -14,6 +14,7 @@ export const ErrorCode = z.enum([
   'feature_disabled',
   'integration_not_configured',
   'csrf_failed',
+  'mfa_required',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;

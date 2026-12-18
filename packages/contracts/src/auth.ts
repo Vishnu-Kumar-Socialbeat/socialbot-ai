@@ -74,6 +74,10 @@ export const MeResponse = z.object({
     name: z.string(),
     emailVerified: z.boolean(),
     platformRole: z.enum(['none', 'platform_admin', 'finance', 'support']),
+    /** Authenticator app (TOTP) is set up. */
+    mfaEnabled: z.boolean(),
+    /** A code was checked in this session (needed for platform admin pages). */
+    mfaVerified: z.boolean(),
   }),
   activeTenant: z
     .object({
@@ -96,3 +100,10 @@ export const AcceptInviteRequest = z.object({
   password: Password.optional(),
 });
 export const UpdateMemberRoleRequest = z.object({ role: TenantRole.exclude(['owner']) });
+
+export const MfaCodeRequest = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app'),
+});

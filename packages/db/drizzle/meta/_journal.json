@@ -36,6 +36,20 @@
       "when": 1797597774719,
       "tag": "0004_inbox_waiting_since",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797600360481,
+      "tag": "0005_platform_admin_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797600363836,
+      "tag": "0006_platform_admin_functions",
+      "breakpoints": true
     }
   ]
 }

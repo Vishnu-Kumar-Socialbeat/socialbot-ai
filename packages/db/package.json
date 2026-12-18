@@ -24,6 +24,7 @@
     "migrate": "tsx scripts/migrate.ts",
     "seed": "tsx scripts/seed.ts",
     "reset": "tsx scripts/reset.ts",
+    "platform-role": "tsx scripts/platform-role.ts",
     "test": "vitest run test/unit --passWithNoTests",
     "test:integration": "vitest run test/integration"
   },

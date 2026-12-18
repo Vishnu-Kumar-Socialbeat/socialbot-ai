@@ -56,6 +56,14 @@ export class AuthGuard implements CanActivate {
     if (reqMeta.platform) {
       if (!reqMeta.platform.includes(auth.user.platformRole as never))
         throw new AppError('forbidden', 'Not allowed.');
+      // Platform staff must pass an authenticator check in this session (D-033).
+      if (!auth.user.mfaVerified)
+        throw new AppError(
+          'mfa_required',
+          auth.user.mfaEnabled
+            ? 'Enter the code from your authenticator app to continue.'
+            : 'Set up an authenticator app to use the admin console.',
+        );
       return true;
     }
     if ((reqMeta.verified ?? true) && !auth.user.emailVerified) {

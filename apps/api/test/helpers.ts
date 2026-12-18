@@ -18,10 +18,18 @@ export interface TestCtx {
   close(): Promise<void>;
 }
 
-/** Clears rate-limit counters (test Redis DB only). */
+/**
+ * Clears rate-limit counters only. Test files run in parallel, so a full flush here would also wipe other
+ * files' state mid-test (for example the single-use TOTP markers the admin tests rely on).
+ */
 export async function resetRateLimits() {
   const redis = new Redis(process.env.REDIS_URL!);
-  await redis.flushdb();
+  let cursor = '0';
+  do {
+    const [next, keys] = await redis.scan(cursor, 'MATCH', 'rl:*', 'COUNT', 500);
+    if (keys.length) await redis.del(...keys);
+    cursor = next;
+  } while (cursor !== '0');
   await redis.quit();
 }
 

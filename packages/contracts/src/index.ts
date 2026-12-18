@@ -9,3 +9,4 @@ export * from './inbox.js';
 export * from './leads.js';
 export * from './analytics.js';
 export * from './dealers.js';
+export * from './admin.js';

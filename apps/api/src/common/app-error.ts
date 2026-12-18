@@ -13,6 +13,7 @@ const STATUS: Record<ErrorCode, number> = {
   feature_disabled: 403,
   integration_not_configured: 503,
   csrf_failed: 403,
+  mfa_required: 403,
   internal_error: 500,
 };
 
