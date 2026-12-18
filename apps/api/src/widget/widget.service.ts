@@ -1,8 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ApiEnv } from '@socialbot/config';
-import { stripSensitiveUrl, type BotAppearance, type PublicTrigger } from '@socialbot/contracts';
+import {
+  PERMISSIONS,
+  stripSensitiveUrl,
+  VISITOR_NOTICES,
+  type BotAppearance,
+  type PublicTrigger,
+} from '@socialbot/contracts';
 import { schema, withTenant, type DbHandle, type Tx } from '@socialbot/db';
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { ChatTurn } from '../ai/chat.js';
 import { BotsService, widgetConfigCacheKey } from '../bots/bots.service.js';
@@ -36,6 +42,7 @@ const AI_SESSION_MAX_MS = 24 * 60 * 60 * 1000;
 const AI_SESSION_MAX_REPLIES = 30;
 
 export const UNAVAILABLE = 'This assistant is not available on this website.';
+export const BLOCKED = 'This chat is no longer available.';
 
 @Injectable()
 export class WidgetService {
@@ -264,6 +271,7 @@ export class WidgetService {
       author: 'visitor' | 'ai' | 'agent' | 'system';
       body: string;
       clientId?: string;
+      authorUserId?: string;
       citations?: (typeof schema.messages.$inferInsert)['citations'];
       metadata?: Record<string, unknown>;
     },
@@ -300,6 +308,7 @@ export class WidgetService {
         seq: conv!.seq,
         clientId: m.clientId,
         author: m.author,
+        authorUserId: m.authorUserId,
         body: m.body,
         citations: m.citations,
         metadata: m.metadata ?? {},
@@ -325,6 +334,69 @@ export class WidgetService {
       .reverse()
       .filter((r) => r.author === 'visitor' || r.author === 'ai' || r.author === 'agent')
       .map((r) => ({ role: r.author === 'visitor' ? 'user' : 'assistant', content: r.body }) as ChatTurn);
+  }
+
+  /**
+   * Visitor asks for a person. Only queues the chat when someone who can reply is online right now;
+   * otherwise the widget offers a callback form instead of promising a reply.
+   */
+  async requestHuman(
+    c: WidgetClaims,
+    conversationId: string | undefined,
+    online: (tenantId: string, ids: string[]) => Promise<Set<string>>,
+  ) {
+    return withTenant(this.dbh.db, c.t, async (tx) => {
+      let conv = conversationId ? await this.ownedConversation(tx, c, conversationId, true) : undefined;
+      if (conv?.blocked) throw new AppError('forbidden', BLOCKED);
+      if (conv && (conv.state === 'waiting_human' || conv.state === 'human_active'))
+        return { conversationId: conv.id, available: true, state: conv.state, seq: null as number | null };
+      const team = await tx
+        .select({ userId: schema.memberships.userId })
+        .from(schema.memberships)
+        .where(
+          and(
+            eq(schema.memberships.tenantId, c.t),
+            eq(schema.memberships.status, 'active'),
+            inArray(schema.memberships.role, PERMISSIONS['inbox.reply'] as never),
+          ),
+        );
+      const available =
+        (
+          await online(
+            c.t,
+            team.map((m) => m.userId),
+          )
+        ).size > 0;
+      if (!available)
+        return { conversationId: conv?.id ?? null, available: false, state: conv?.state ?? 'new', seq: null };
+      if (!conv) {
+        const [created] = await tx
+          .insert(schema.conversations)
+          .values({ tenantId: c.t, botId: c.b, visitorSessionId: c.s, state: 'ai_active' })
+          .returning();
+        conv = created!;
+      }
+      await tx
+        .update(schema.conversations)
+        .set({ state: 'waiting_human', waitingSince: new Date(), assignedUserId: null })
+        .where(and(eq(schema.conversations.id, conv.id), eq(schema.conversations.tenantId, c.t)));
+      const msg = await this.append(tx, c.t, conv.id, {
+        author: 'system',
+        body: VISITOR_NOTICES.waiting,
+        metadata: { reason: 'handoff_requested' },
+      });
+      return { conversationId: conv.id, available: true, state: 'waiting_human' as const, seq: msg!.seq };
+    });
+  }
+
+  /** Blocked visitors can still load the page, but cannot send chat messages for 30 days. */
+  async setVisitorBlocked(botId: string, visitorId: string, blocked: boolean) {
+    const key = `widget:blocked:${botId}:${visitorId}`;
+    if (blocked) await this.redis.set(key, '1', 'EX', 30 * 24 * 3600);
+    else await this.redis.del(key);
+  }
+  async isVisitorBlocked(c: WidgetClaims) {
+    return (await this.redis.exists(`widget:blocked:${c.b}:${c.v}`)) === 1;
   }
 
   /** Whether the next successful AI answer starts a new billable AI session (BRD §4). */

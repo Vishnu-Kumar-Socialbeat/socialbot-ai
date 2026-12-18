@@ -29,6 +29,13 @@
       "when": 1797582351565,
       "tag": "0003_payment_resolver",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797597774719,
+      "tag": "0004_inbox_waiting_since",
+      "breakpoints": true
     }
   ]
 }

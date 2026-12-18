@@ -13,7 +13,10 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import {
+  AI_STATES,
   PublicBotId,
+  WidgetHandoffRequest,
+  WidgetTypingRequest,
   WidgetContextRequest,
   WidgetMessageRequest,
   WidgetSessionRequest,
@@ -30,7 +33,8 @@ import type { Logger } from '../common/logger.js';
 import { RateLimitService } from '../common/rate-limit.service.js';
 import { parse } from '../common/zod.js';
 import { DB, LOGGER } from '../infra/tokens.js';
-import { WidgetService } from './widget.service.js';
+import { BLOCKED, WidgetService } from './widget.service.js';
+import { openSse, RealtimeService, visitorChannel } from '../realtime/realtime.service.js';
 import { AssetsService } from '../bots/assets.service.js';
 import { IMAGE_HEADERS } from '../bots/assets.controller.js';
 
@@ -52,6 +56,7 @@ export class WidgetController {
     @Inject(DB) private readonly dbh: DbHandle,
     @Inject(LOGGER) private readonly log: Logger,
     private readonly assets: AssetsService,
+    private readonly rt: RealtimeService,
   ) {}
 
   /** Logo/avatar of a live assistant. Ids are random and content is immutable, so it caches for a year. */
@@ -127,18 +132,27 @@ export class WidgetController {
     await this.rl.hit(`wmsg:s:${c.s}`, 20, 60);
     await this.rl.hit(`wmsg:bot:${c.b}`, 600, 60);
     const bot = await this.widget.liveVersion(c);
+    if (await this.widget.isVisitorBlocked(c)) throw new AppError('forbidden', BLOCKED);
 
     // 1. Persist the visitor message (idempotent on clientId) and decide whether AI may answer.
     const pre = await withTenant(this.dbh.db, c.t, async (tx) => {
       let conv = input.conversationId
         ? await this.widget.ownedConversation(tx, c, input.conversationId, true)
         : undefined;
+      if (conv?.blocked) throw new AppError('forbidden', BLOCKED);
       if (!conv) {
         const [created] = await tx
           .insert(schema.conversations)
           .values({ tenantId: c.t, botId: c.b, visitorSessionId: c.s, state: 'ai_active' })
           .returning();
         conv = created!;
+      } else if (conv.state === 'resolved') {
+        // A new message reopens a closed chat; the AI answers again unless someone takes over.
+        await tx
+          .update(schema.conversations)
+          .set({ state: 'reopened', resolvedAt: null })
+          .where(and(eq(schema.conversations.id, conv.id), eq(schema.conversations.tenantId, c.t)));
+        conv = { ...conv, state: 'reopened' };
       }
       const saved = await this.widget.append(tx, c.t, conv.id, {
         author: 'visitor',
@@ -147,7 +161,7 @@ export class WidgetController {
       });
       if (!saved) return { conv, duplicate: true as const };
       const history = await this.widget.history(tx, c.t, conv.id, saved.seq);
-      const aiAllowed = conv.state === 'new' || conv.state === 'ai_active' || conv.state === 'reopened';
+      const aiAllowed = AI_STATES.includes(conv.state);
       const newSession = this.widget.needsNewAiSession(conv);
       const quotaOk = !newSession || (await this.usage.hasRemaining(tx, c.t, 'ai_sessions'));
       return { conv, saved, history, aiAllowed, quotaOk, newSession, duplicate: false as const };
@@ -170,6 +184,7 @@ export class WidgetController {
       return res.end();
     }
     send('accepted', { conversationId: pre.conv.id, seq: pre.saved.seq, clientId: input.clientId });
+    this.rt.inbox(c.t, { type: 'conversation', id: pre.conv.id });
 
     if (!pre.aiAllowed) {
       // A team member owns this conversation: the AI stays silent until it is released (M4 inbox).
@@ -183,6 +198,7 @@ export class WidgetController {
       );
       send('delta', { text });
       send('done', { messageId: msg!.id, seq: msg!.seq, abstained: true, citations: [], reason });
+      this.rt.inbox(c.t, { type: 'conversation', id: pre.conv.id });
       res.end();
     };
     if (!this.gateway.enabled) return systemReply(UNAVAILABLE_AI, 'ai_not_configured');
@@ -212,6 +228,8 @@ export class WidgetController {
     // 3. Store the answer and meter the billable AI session (first successful answer in a window).
     const stored = await withTenant(this.dbh.db, c.t, async (tx) => {
       const conv = await this.widget.ownedConversation(tx, c, pre.conv.id, true);
+      // A person took over while the answer was being written: drop it, the AI must stay silent.
+      if (!AI_STATES.includes(conv.state)) return null;
       const msg = await this.widget.append(tx, c.t, conv.id, {
         author: 'ai',
         body: text,
@@ -254,7 +272,63 @@ export class WidgetController {
       }
       return msg!;
     });
+    if (!stored) {
+      send('done', { handledByTeam: true, discarded: true });
+      return res.end();
+    }
     send('done', { ...done, usage: undefined, messageId: stored.id, seq: stored.seq });
+    this.rt.visitor(pre.conv.id, { type: 'message', seq: stored.seq });
+    this.rt.inbox(c.t, { type: 'conversation', id: pre.conv.id });
     res.end();
+  }
+
+  /** Visitor asks for a person. `available: false` means nobody can reply now: offer a callback instead. */
+  @Post('handoff')
+  @HttpCode(200)
+  async handoff(@Body() body: unknown, @Req() req: Request) {
+    const c = this.widget.claims(req.header('authorization'));
+    await this.rl.hit(`whandoff:s:${c.s}`, 10, 300);
+    if (await this.widget.isVisitorBlocked(c)) throw new AppError('forbidden', BLOCKED);
+    const r = await this.widget.requestHuman(c, parse(WidgetHandoffRequest, body).conversationId, (t, ids) =>
+      this.rt.online(t, ids),
+    );
+    if (r.seq && r.conversationId) {
+      this.rt.inbox(c.t, { type: 'conversation', id: r.conversationId });
+      this.rt.visitor(r.conversationId, { type: 'message', seq: r.seq });
+      this.rt.visitor(r.conversationId, { type: 'state', state: r.state });
+    }
+    return { conversationId: r.conversationId, available: r.available, state: r.state };
+  }
+
+  @Post('typing')
+  @HttpCode(200)
+  async typing(@Body() body: unknown, @Req() req: Request) {
+    const c = this.widget.claims(req.header('authorization'));
+    await this.rl.hit(`wtyping:s:${c.s}`, 30, 60);
+    const input = parse(WidgetTypingRequest, body);
+    await withTenant(this.dbh.db, c.t, (tx) => this.widget.ownedConversation(tx, c, input.conversationId));
+    if (input.on) this.rt.inbox(c.t, { type: 'typing', id: input.conversationId });
+    return { ok: true };
+  }
+
+  /**
+   * Live updates for the visitor's chat (SSE over fetch, so the token stays in a header). Ends when the
+   * token expires; the frame reconnects with a fresh token and catches up from its last sequence number.
+   */
+  @Get('conversations/:id/events')
+  async events(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request, @Res() res: Response) {
+    const c = this.widget.claims(req.header('authorization'));
+    await this.rl.hit(`wevents:s:${c.s}`, 30, 60);
+    const conv = await withTenant(this.dbh.db, c.t, (tx) => this.widget.ownedConversation(tx, c, id));
+    let unsubscribe: () => void = () => undefined;
+    const sse = openSse(res, {
+      maxMs: Math.max(1000, c.e * 1000 - Date.now()),
+      onClose: () => unsubscribe(),
+    });
+    unsubscribe = await this.rt.subscribe(visitorChannel(id), (e) => {
+      const ev = e as { type: string };
+      sse.send(ev.type, e);
+    });
+    sse.send('state', { type: 'state', state: conv.state, lastSeq: conv.lastSeq });
   }
 }

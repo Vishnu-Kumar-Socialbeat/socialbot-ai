@@ -78,6 +78,8 @@ export const conversations = pgTable(
     aiRepliesInSession: integer('ai_replies_in_session').notNull().default(0),
     unreadForAgents: integer('unread_for_agents').notNull().default(0),
     blocked: boolean('blocked').notNull().default(false),
+    /** Set when the visitor asks for a person; cleared when someone takes over. Drives the inbox SLA timer. */
+    waitingSince: ts('waiting_since'),
     resolvedAt: ts('resolved_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

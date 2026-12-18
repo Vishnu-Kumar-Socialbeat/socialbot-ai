@@ -21,5 +21,6 @@ import { WidgetService } from './widget.service.js';
       useFactory: (env: ApiEnv) => new NetworkDomainProbe(env.CRAWL_USER_AGENT, env.CRAWL_ALLOW_PRIVATE),
     },
   ],
+  exports: [WidgetService],
 })
 export class WidgetModule {}

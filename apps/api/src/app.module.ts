@@ -9,9 +9,21 @@ import { BillingModule } from './billing/billing.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { KnowledgeModule } from './knowledge/knowledge.module.js';
 import { WidgetModule } from './widget/widget.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
+import { InboxModule } from './inbox/inbox.module.js';
 
 @Module({
-  imports: [InfraModule, AuthModule, TenantsModule, BillingModule, AiModule, KnowledgeModule, WidgetModule],
+  imports: [
+    InfraModule,
+    AuthModule,
+    TenantsModule,
+    BillingModule,
+    AiModule,
+    KnowledgeModule,
+    WidgetModule,
+    RealtimeModule,
+    InboxModule,
+  ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],
 })
