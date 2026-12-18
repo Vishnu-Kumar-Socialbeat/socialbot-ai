@@ -25,10 +25,17 @@ export async function resetRateLimits() {
   await redis.quit();
 }
 
-export async function setup(opts: { payments?: PaymentGateway | null } = {}): Promise<TestCtx> {
+export async function setup(
+  opts: {
+    payments?: PaymentGateway | null;
+    overrides?: [symbol | (abstract new (...a: never[]) => unknown), unknown][];
+  } = {},
+): Promise<TestCtx> {
   await resetRateLimits();
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (opts.payments !== undefined) builder = builder.overrideProvider(PAYMENTS).useValue(opts.payments);
+  for (const [token, value] of opts.overrides ?? [])
+    builder = builder.overrideProvider(token).useValue(value);
   const mod = await builder.compile();
   const app = configureApp(mod.createNestApplication<NestExpressApplication>(APP_OPTIONS));
   await app.init();

@@ -234,7 +234,7 @@ export const chunks = pgTable(
     /** Only chunks of the published (complete) index are retrievable. */
     active: boolean('active').notNull().default(false),
     metadata: jsonb('metadata')
-      .$type<{ page?: number; heading?: string; url?: string }>()
+      .$type<{ page?: number; heading?: string; url?: string; title?: string }>()
       .notNull()
       .default({}),
     createdAt: createdAt(),

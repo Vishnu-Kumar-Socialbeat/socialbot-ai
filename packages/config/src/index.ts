@@ -72,6 +72,25 @@ export const apiEnvSchema = baseEnvSchema.extend({
   STORAGE_LOCAL_DIR: z.string().default('.data/storage'),
   GCS_BUCKET_QUARANTINE: optionalSecret,
   GCS_BUCKET_CLEAN: optionalSecret,
+
+  // Knowledge ingestion (M2)
+  /** clamav = scan every upload via clamd INSTREAM; none = local/CI only (refused in staging/production). */
+  MALWARE_SCANNER: z.enum(['clamav', 'none']).default('none'),
+  CLAMAV_HOST: z.string().default('localhost'),
+  CLAMAV_PORT: z.coerce.number().int().default(3310),
+  UPLOAD_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(100 * 1024 * 1024)
+    .default(20 * 1024 * 1024),
+  CRAWL_MAX_PAGES: z.coerce.number().int().min(1).max(500).default(50),
+  CRAWL_USER_AGENT: z.string().default('SocialBotAI-KnowledgeCrawler/1.0'),
+  /** Testing only: lets the crawler reach private/loopback hosts. Refused outside local/ci. */
+  CRAWL_ALLOW_PRIVATE: bool,
+  OCR_PROVIDER: z.enum(['disabled']).default('disabled'),
+  /** Run ingestion jobs in-process (local dev/tests) instead of a separate worker. */
+  INGESTION_INLINE: bool,
 });
 
 export type BaseEnv = z.infer<typeof baseEnvSchema>;
@@ -132,6 +151,13 @@ function crossChecks(env: Partial<ApiEnv>) {
   }
   if (env.EMAIL_TRANSPORT === 'memory' && (env.APP_ENV === 'production' || env.APP_ENV === 'staging'))
     issues.push('EMAIL_TRANSPORT: memory transport is not allowed in staging/production');
+  const hardened = env.APP_ENV === 'production' || env.APP_ENV === 'staging';
+  if (hardened && env.MALWARE_SCANNER === 'none')
+    issues.push('MALWARE_SCANNER: uploads must be scanned (clamav) in staging/production');
+  if (hardened && env.CRAWL_ALLOW_PRIVATE)
+    issues.push('CRAWL_ALLOW_PRIVATE: not allowed in staging/production (SSRF protection)');
+  if (env.STORAGE_DRIVER === 'gcs')
+    issues.push('STORAGE_DRIVER: gcs adapter is not implemented yet; use local');
   if (env.APP_ENV === 'production' && env.COOKIE_SECURE === false)
     issues.push('COOKIE_SECURE: must be true in production');
   if (issues.length) throw new EnvValidationError(issues);

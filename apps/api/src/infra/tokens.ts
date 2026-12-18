@@ -4,3 +4,6 @@ export const REDIS = Symbol('REDIS');
 export const LOGGER = Symbol('LOGGER');
 export const MAILER = Symbol('MAILER');
 export const PAYMENTS = Symbol('PAYMENTS');
+export const EMBEDDER = Symbol('EMBEDDER');
+export const SCANNER = Symbol('SCANNER');
+export const INGEST_QUEUE = Symbol('INGEST_QUEUE');

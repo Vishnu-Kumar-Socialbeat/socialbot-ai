@@ -30,5 +30,11 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
     ports: ['${SMTP_PORT_HOST:-1025}:1025', '${MAILPIT_UI_PORT:-8025}:8025']
+  # Optional malware scanner for uploads: `docker compose --profile scan up -d clamav`
+  # then set MALWARE_SCANNER=clamav. First start downloads signatures (several minutes).
+  clamav:
+    image: clamav/clamav:1.5.5
+    profiles: ['scan']
+    ports: ['${CLAMAV_PORT_HOST:-3310}:3310']
 volumes:
   pgdata:

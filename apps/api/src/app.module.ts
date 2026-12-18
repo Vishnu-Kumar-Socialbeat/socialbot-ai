@@ -6,9 +6,11 @@ import { InfraModule } from './infra/infra.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { TenantsModule } from './tenants/tenants.module.js';
 import { BillingModule } from './billing/billing.module.js';
+import { AiModule } from './ai/ai.module.js';
+import { KnowledgeModule } from './knowledge/knowledge.module.js';
 
 @Module({
-  imports: [InfraModule, AuthModule, TenantsModule, BillingModule],
+  imports: [InfraModule, AuthModule, TenantsModule, BillingModule, AiModule, KnowledgeModule],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],
 })

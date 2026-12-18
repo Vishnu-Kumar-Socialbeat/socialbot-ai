@@ -14,5 +14,8 @@ const defaults: Record<string, string> = {
   SMTP_PORT: '1025',
   EMAIL_FROM: 'SocialBot Test <no-reply@socialbot.test>',
   EMAIL_TRANSPORT: 'memory',
+  INGESTION_INLINE: 'true',
+  CRAWL_ALLOW_PRIVATE: 'true',
+  STORAGE_LOCAL_DIR: '/tmp/socialbot-test-storage',
 };
 for (const [k, v] of Object.entries(defaults)) if (!process.env[k]) process.env[k] = v;

@@ -55,4 +55,13 @@ describe('loadEnv', () => {
       loadEnv(apiEnvSchema, { ...valid, AI_CHAT_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'k' }),
     ).toThrow(/AI_CHAT_MODEL/);
   });
+
+  it('requires malware scanning and blocks private crawling in staging/production', () => {
+    const prod = { ...valid, APP_ENV: 'staging', COOKIE_SECURE: 'true' };
+    expect(() => loadEnv(apiEnvSchema, prod)).toThrow(/MALWARE_SCANNER/);
+    expect(() =>
+      loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav', CRAWL_ALLOW_PRIVATE: 'true' }),
+    ).toThrow(/CRAWL_ALLOW_PRIVATE/);
+    expect(() => loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav' })).not.toThrow();
+  });
 });
