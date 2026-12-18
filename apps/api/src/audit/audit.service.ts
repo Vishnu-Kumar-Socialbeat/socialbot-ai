@@ -4,7 +4,7 @@ import { schema, type Tx } from '@socialbot/db';
 export interface AuditInput {
   tenantId?: string | null;
   actorUserId?: string | null;
-  actorType: 'user' | 'system' | 'webhook' | 'support';
+  actorType: 'user' | 'system' | 'webhook' | 'support' | 'visitor';
   action: string;
   targetType?: string;
   targetId?: string;

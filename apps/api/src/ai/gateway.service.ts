@@ -75,4 +75,15 @@ export class AiGatewayService {
       lastErr ? 'The AI service is temporarily unavailable.' : 'AI answering is not configured.',
     );
   }
+
+  /** Whole-response helper for background jobs (summaries). */
+  async complete(req: ChatRequest) {
+    let text = '';
+    let done: Extract<ChatEvent, { type: 'done' }> | null = null;
+    for await (const ev of this.stream(req)) {
+      if (ev.type === 'text') text += ev.text;
+      else done = ev;
+    }
+    return { text, done };
+  }
 }

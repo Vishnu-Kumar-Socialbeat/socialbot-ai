@@ -29,6 +29,14 @@ export const apiEnvSchema = baseEnvSchema.extend({
   WIDGET_ORIGIN: z.url(),
   /** 32+ byte secret for signing session cookies, CSRF and widget tokens. */
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
+  /**
+   * Base64 32-byte key for encrypting lead contact fields (AES-256-GCM) and keying their lookup hashes.
+   * Required in staging/production; local/ci derive one from SESSION_SECRET. Rotating it needs a re-encrypt job.
+   */
+  DATA_ENCRYPTION_KEY: optionalSecret.refine(
+    (v) => v === undefined || Buffer.from(v, 'base64').length === 32,
+    'DATA_ENCRYPTION_KEY must be 32 bytes, base64-encoded',
+  ),
   COOKIE_SECURE: bool,
   /** Number of trusted proxy hops in front of the API (web rewrite + load balancer). 0 = none. */
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
@@ -165,6 +173,8 @@ function crossChecks(env: Partial<ApiEnv>) {
   if (env.EMAIL_TRANSPORT === 'memory' && (env.APP_ENV === 'production' || env.APP_ENV === 'staging'))
     issues.push('EMAIL_TRANSPORT: memory transport is not allowed in staging/production');
   const hardened = env.APP_ENV === 'production' || env.APP_ENV === 'staging';
+  if (hardened && !env.DATA_ENCRYPTION_KEY)
+    issues.push('DATA_ENCRYPTION_KEY: required in staging/production (lead contact encryption)');
   if (hardened && env.MALWARE_SCANNER === 'none')
     issues.push('MALWARE_SCANNER: uploads must be scanned (clamav) in staging/production');
   if (hardened && env.CRAWL_ALLOW_PRIVATE)

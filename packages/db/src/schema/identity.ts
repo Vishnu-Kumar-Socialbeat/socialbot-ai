@@ -153,7 +153,7 @@ export const auditEvents = pgTable(
     id: id(),
     tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
     actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
-    actorType: text('actor_type').notNull(), // user | system | webhook | support
+    actorType: text('actor_type').notNull(), // user | system | webhook | support | visitor
     action: text('action').notNull(),
     targetType: text('target_type'),
     targetId: text('target_id'),

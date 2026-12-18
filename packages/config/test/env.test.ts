@@ -62,6 +62,15 @@ describe('loadEnv', () => {
     expect(() =>
       loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav', CRAWL_ALLOW_PRIVATE: 'true' }),
     ).toThrow(/CRAWL_ALLOW_PRIVATE/);
-    expect(() => loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav' })).not.toThrow();
+    expect(() => loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav' })).toThrow(
+      /DATA_ENCRYPTION_KEY/,
+    );
+    const key = Buffer.alloc(32, 7).toString('base64');
+    expect(() =>
+      loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav', DATA_ENCRYPTION_KEY: 'short' }),
+    ).toThrow(/32 bytes/);
+    expect(() =>
+      loadEnv(apiEnvSchema, { ...prod, MALWARE_SCANNER: 'clamav', DATA_ENCRYPTION_KEY: key }),
+    ).not.toThrow();
   });
 });

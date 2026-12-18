@@ -11,6 +11,7 @@ import { KnowledgeModule } from './knowledge/knowledge.module.js';
 import { WidgetModule } from './widget/widget.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { InboxModule } from './inbox/inbox.module.js';
+import { LeadsModule } from './leads/leads.module.js';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { InboxModule } from './inbox/inbox.module.js';
     WidgetModule,
     RealtimeModule,
     InboxModule,
+    LeadsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],
