@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ApiEnv } from '@socialbot/config';
-import { stripSensitiveUrl, type BotAppearance } from '@socialbot/contracts';
+import { stripSensitiveUrl, type BotAppearance, type PublicTrigger } from '@socialbot/contracts';
 import { schema, withTenant, type DbHandle, type Tx } from '@socialbot/db';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -9,6 +9,7 @@ import { BotsService, widgetConfigCacheKey } from '../bots/bots.service.js';
 import { AppError } from '../common/app-error.js';
 import { hmac, randomToken } from '../common/crypto.js';
 import { DB, ENV, REDIS } from '../infra/tokens.js';
+import { TriggersService } from './triggers.service.js';
 import { ACTIVE_STATUSES } from '../tenants/entitlements.service.js';
 import {
   signWidgetToken,
@@ -24,6 +25,7 @@ interface ResolvedBot {
   versionId: string;
   appearance: BotAppearance;
   hosts: string[];
+  triggers: PublicTrigger[];
 }
 
 const CACHE_SECONDS = 60;
@@ -42,6 +44,7 @@ export class WidgetService {
     @Inject(ENV) private readonly env: ApiEnv,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly bots: BotsService,
+    private readonly triggers: TriggersService,
   ) {}
 
   /** Live, paid-up bot with a published version, plus its verified hostnames. */
@@ -87,6 +90,7 @@ export class WidgetService {
         versionId: r.published_version_id!,
         appearance: config.appearance,
         hosts: hosts.map((h) => h.hostname),
+        triggers: await this.triggers.published(tx, r.tenant_id, r.bot_id),
       };
     });
     await this.redis.set(widgetConfigCacheKey(publicId), JSON.stringify(resolved), 'EX', CACHE_SECONDS);
@@ -115,7 +119,12 @@ export class WidgetService {
   }
 
   publicConfig(publicId: string, bot: ResolvedBot) {
-    return { bot: publicId, appearance: bot.appearance, frameOrigin: this.env.WIDGET_ORIGIN };
+    return {
+      bot: publicId,
+      appearance: bot.appearance,
+      triggers: bot.triggers ?? [],
+      frameOrigin: this.env.WIDGET_ORIGIN,
+    };
   }
 
   async startSession(

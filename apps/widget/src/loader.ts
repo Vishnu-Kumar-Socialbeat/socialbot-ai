@@ -6,6 +6,7 @@
  * site is calling), draws the launcher in a shadow root (style isolation), and opens the chat in a sandboxed
  * iframe served from the widget origin. Only the short-lived session token crosses into the frame.
  */
+import { pickTrigger, type PublicTrigger } from '@socialbot/contracts/triggers';
 import { parseFrameMessage, type Appearance, type PageInfo, type ParentToFrame } from './protocol.js';
 
 declare const __API_ORIGIN__: string;
@@ -15,6 +16,7 @@ interface SessionResponse {
   expiresAt: string;
   visitorId: string;
   appearance: Appearance;
+  triggers?: PublicTrigger[];
   frameOrigin: string;
 }
 
@@ -49,6 +51,12 @@ declare global {
   let isOpen = false;
   let lastFocus: Element | null = null;
   const restoreHistory: (() => void)[] = [];
+  let prompt: HTMLDivElement | null = null;
+  let pageStart = Date.now();
+  let maxScroll = 0;
+  let triggerTimer: number | undefined;
+  const pagesKey = 'socialbot:pages';
+  const shownKey = `socialbot:prompts:${bot}`;
 
   const currentPage = (): PageInfo => ({
     url: location.href.slice(0, 2000),
@@ -102,7 +110,16 @@ declare global {
         background: ${a.colors.background}; display: none; }
       .panel.open { display: block; }
       .panel iframe { width: 100%; height: 100%; border: 0; display: block; }
+      .prompt { position: fixed; ${side}: max(16px, env(safe-area-inset-${side})); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 60px);
+        z-index: 2147483000; max-width: min(280px, calc(100vw - 32px)); padding: 12px 36px 12px 14px; border-radius: 14px;
+        background: ${a.colors.background}; color: ${a.colors.text}; box-shadow: 0 6px 24px rgba(0,0,0,.18);
+        font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer; text-align: left; border: 0; }
+      .prompt small { display: block; margin-top: 4px; font-size: 11px; opacity: .7; }
+      .prompt .x { position: absolute; top: 4px; ${side === 'right' ? 'right' : 'left'}: 4px; width: 28px; height: 28px; border: 0; border-radius: 8px;
+        background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+      .prompt:focus-within, .prompt .x:focus-visible { outline: 3px solid ${a.colors.primary}; outline-offset: 2px; }
       @media (max-width: 640px) {
+        .prompt { max-width: min(240px, calc(100vw - 32px)); }
         .panel { inset: 0; width: 100%; height: 100%; height: 100dvh; border-radius: 0; }
       }
       @media (prefers-reduced-motion: no-preference) {
@@ -128,6 +145,84 @@ declare global {
     panel.setAttribute('aria-label', `Chat with ${a.displayName}`);
     root.append(style, launcher, panel);
     document.body.append(host);
+    shadow = root;
+  }
+
+  /* ---------------- proactive prompts (rules are evaluated locally; nothing is sent until the visitor chats) */
+  let shadow: ShadowRoot | null = null;
+  function readShown(): Record<string, number> {
+    try {
+      return JSON.parse(store.get(shownKey) ?? '{}') as Record<string, number>;
+    } catch {
+      return {};
+    }
+  }
+  function markShown(id: string) {
+    const m = readShown();
+    m[id] = Date.now();
+    m._any = Date.now();
+    store.set(shownKey, JSON.stringify(m));
+  }
+  function hidePrompt() {
+    prompt?.remove();
+    prompt = null;
+  }
+  function evaluateTriggers() {
+    const rules = session?.triggers ?? [];
+    if (!rules.length || isOpen || prompt || !shadow || !session) return;
+    const shown = readShown();
+    const t = pickTrigger(rules, {
+      path: location.pathname,
+      secondsOnPage: (Date.now() - pageStart) / 1000,
+      scrollPercent: maxScroll,
+      pagesViewed: Number(store.get(pagesKey) ?? '1'),
+      now: new Date(),
+      lastShown: shown,
+      lastAnyPrompt: shown._any ?? null,
+    });
+    if (!t) return;
+    markShown(t.id);
+    prompt = document.createElement('div');
+    prompt.className = 'prompt';
+    prompt.setAttribute('role', 'status');
+    const open_ = document.createElement('button');
+    open_.type = 'button';
+    open_.style.cssText = 'all:unset;cursor:pointer;display:block';
+    open_.textContent = t.message;
+    const note = document.createElement('small');
+    note.textContent = `${session.appearance.displayName} · AI assistant`;
+    open_.append(note);
+    open_.addEventListener('click', () => {
+      hidePrompt();
+      open();
+    });
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.setAttribute('aria-label', 'Dismiss message');
+    x.textContent = '×';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hidePrompt();
+    });
+    prompt.append(open_, x);
+    shadow.append(prompt);
+  }
+  function onScroll() {
+    const h = document.documentElement.scrollHeight - innerHeight;
+    maxScroll = Math.max(maxScroll, h > 0 ? Math.round((scrollY / h) * 100) : 100);
+  }
+  function startTriggers() {
+    if (!session?.triggers?.length) return;
+    addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    triggerTimer = window.setInterval(evaluateTriggers, 1000);
+  }
+  function newPageView() {
+    store.set(pagesKey, String(Number(store.get(pagesKey) ?? '0') + 1));
+    pageStart = Date.now();
+    maxScroll = 0;
+    hidePrompt();
   }
 
   function ensureFrame() {
@@ -146,6 +241,7 @@ declare global {
 
   function open() {
     if (!session || !panel || !launcher) return;
+    hidePrompt();
     // Inside our shadow root the page only sees the host as active; return focus to the launcher then.
     lastFocus = document.activeElement === host ? launcher : document.activeElement;
     ensureFrame();
@@ -199,7 +295,15 @@ declare global {
 
   /** Single-page apps: tell the frame about route changes (URL is sanitised again server-side). */
   function watchNavigation() {
-    const notify = () => setTimeout(() => post({ sb: 1, type: 'page', page: currentPage() }), 0);
+    let lastPath = location.pathname;
+    const notify = () =>
+      setTimeout(() => {
+        if (location.pathname !== lastPath) {
+          lastPath = location.pathname;
+          newPageView();
+        }
+        post({ sb: 1, type: 'page', page: currentPage() });
+      }, 0);
     for (const k of ['pushState', 'replaceState'] as const) {
       const orig = history[k];
       history[k] = function (this: History, ...args: Parameters<History['pushState']>) {
@@ -221,6 +325,8 @@ declare global {
     },
     destroy() {
       removeEventListener('message', onMessage);
+      removeEventListener('scroll', onScroll);
+      clearInterval(triggerTimer);
       restoreHistory.forEach((f) => f());
       host?.remove();
       host = launcher = panel = frame = null;
@@ -233,8 +339,10 @@ declare global {
     session = await startSession();
     if (!session) return;
     addEventListener('message', onMessage);
+    newPageView();
     render(session.appearance);
     watchNavigation();
+    startTriggers();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void boot());
   else void boot();

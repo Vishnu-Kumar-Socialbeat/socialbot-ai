@@ -337,3 +337,66 @@ describe('widget public API', () => {
     await send(s.token, { clientId: 'abs-000003', message: 'When do you deliver milk?' }).expect(403);
   });
 });
+
+describe('proactive triggers', () => {
+  it('manages rules; only published rules reach the widget, without internal names', async () => {
+    const b = await liveBot('triggers.example.in');
+    const rule = {
+      name: 'Product page help',
+      message: 'Questions about this product? Ask me.',
+      priority: 200,
+      cooldownSeconds: 3600,
+      conditions: {
+        pages: [{ match: 'prefix', path: '/products' }],
+        delaySeconds: 5,
+        scrollPercent: 30,
+        minPagesViewed: 1,
+        businessHours: { timezone: 'Asia/Kolkata', days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' },
+      },
+    };
+    const draft = (
+      await b
+        .csrf(b.agent.post(`/v1/bots/${b.bot.id}/triggers`))
+        .send(rule)
+        .expect(201)
+    ).body;
+    expect(draft).toMatchObject({ status: 'draft', priority: 200 });
+    await b
+      .csrf(b.agent.post(`/v1/bots/${b.bot.id}/triggers`))
+      .send({ ...rule, conditions: { ...rule.conditions, delaySeconds: 9999 } })
+      .expect(422);
+
+    const cfg = async () =>
+      (await http().get(`/v1/widget/config?bot=${b.bot.publicId}`).set('origin', b.origin).expect(200)).body;
+    expect((await cfg()).triggers).toEqual([]);
+
+    await b
+      .csrf(b.agent.put(`/v1/bots/${b.bot.id}/triggers/${draft.id}`))
+      .send({ ...rule, status: 'published' })
+      .expect(200);
+    const live = (await cfg()).triggers;
+    expect(live).toEqual([
+      {
+        id: draft.id,
+        message: rule.message,
+        priority: 200,
+        cooldownSeconds: 3600,
+        conditions: rule.conditions,
+      },
+    ]);
+    expect((await session(b.bot.publicId, b.origin)).body.triggers).toHaveLength(1);
+
+    // Another workspace cannot see or change this rule.
+    const other = await signedInOwner(ctx);
+    await activateTenant(ctx, other.me.activeTenant.id);
+    await other.agent.get(`/v1/bots/${b.bot.id}/triggers`).expect(404);
+    await other.agent
+      .put(`/v1/bots/${b.bot.id}/triggers/${draft.id}`)
+      .set('x-csrf-token', other.csrf)
+      .send({ ...rule, status: 'disabled' })
+      .expect(404);
+
+    await b.csrf(b.agent.delete(`/v1/bots/${b.bot.id}/triggers/${draft.id}`)).expect(200);
+    expect((await cfg()).triggers).toEqual([]);
+  });
+});

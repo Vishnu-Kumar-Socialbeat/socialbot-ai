@@ -78,6 +78,33 @@ test('owner styles, publishes and installs the widget, and it appears on their s
   await db.query(`update domains set status='verified', verified_at=now() where bot_id=$1`, [bot.id]);
   await db.end();
 
+  // Proactive messages: create a draft, check it with the test tool, then turn it on.
+  await page.getByRole('tab', { name: 'Proactive messages' }).click();
+  await expect(page.getByText('No proactive messages yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'New proactive message' }).click();
+  await page.getByLabel('Name (only you see this)').fill('Pricing nudge');
+  await page.getByLabel('Message shown to visitors').fill('Need help choosing a plan?');
+  await page.getByLabel(/^Pages \(one per line/).fill('/pricing');
+  await page.getByLabel('Delay (seconds)').fill('1');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('“Need help choosing a plan?”')).toBeVisible();
+  await expect(page.getByText('Draft', { exact: true })).toBeVisible();
+  await page.getByLabel('Page path').fill('/pricing');
+  await expect(page.getByRole('status').filter({ hasText: 'Pricing nudge' })).toContainText(
+    'draft, not live yet',
+  );
+  await page.getByLabel('Page path').fill('/about');
+  await expect(page.getByText('No message would show for this visit right now.')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.getByRole('button', { name: 'New proactive message' }).click();
+  await page.getByLabel('Only during business hours').check();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: '/tmp/triggers-375.png', fullPage: true });
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   // Install: snippet uses the configured widget origin and this assistant's public id.
   await page.getByRole('tab', { name: 'Install' }).click();
   await page.getByRole('button', { name: 'Next.js' }).click();
@@ -96,4 +123,8 @@ test('owner styles, publishes and installs the widget, and it appears on their s
   const launcher = page.getByRole('button', { name: 'Talk to Studio' });
   await expect(launcher).toBeVisible();
   await expect(launcher).toHaveCSS('background-color', 'rgb(124, 58, 237)');
+  await page.goto('http://127.0.0.1:4201/pricing');
+  await expect(page.getByRole('button', { name: /Need help choosing a plan\?/ })).toBeVisible({
+    timeout: 5000,
+  });
 });

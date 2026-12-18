@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/form';
 import { api, ApiError } from '@/lib/api-client';
 import type { Bot } from '../knowledge/knowledge-client';
 import { AppearancePanel } from './appearance-panel';
+import { TriggersPanel } from './triggers-panel';
 import { DomainsPanel } from './domains-panel';
 import { InstallPanel } from './install-panel';
 
@@ -23,10 +24,11 @@ interface Version {
   live: boolean;
 }
 
-type Tab = 'appearance' | 'domains' | 'install';
+type Tab = 'appearance' | 'domains' | 'triggers' | 'install';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'domains', label: 'Domains' },
+  { id: 'triggers', label: 'Proactive messages' },
   { id: 'install', label: 'Install' },
 ];
 
@@ -246,6 +248,8 @@ export function WidgetClient({
           />
         ) : tab === 'domains' ? (
           <DomainsPanel botId={botId} editable={canManageDomains && workspaceActive} />
+        ) : tab === 'triggers' ? (
+          <TriggersPanel key={botId} botId={botId} editable={editable} />
         ) : (
           <InstallPanel publicId={state.bot.publicId} widgetOrigin={widgetOrigin} published={!!live} />
         )}

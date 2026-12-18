@@ -82,6 +82,26 @@ test.beforeAll(async () => {
   await db.query(`update domains set status='verified', verified_at=now() where id=$1`, [dom.id]);
   await db.end();
   expect((await api.post(`/v1/bots/${bot.id}/publish`, { headers: csrf })).ok()).toBe(true);
+  // A live proactive message on /offers after 1 second (rules are live on their own status, no publish).
+  expect(
+    (
+      await api.post(`/v1/bots/${bot.id}/triggers`, {
+        headers: csrf,
+        data: {
+          name: 'Offers nudge',
+          message: 'Questions about this week’s offers?',
+          status: 'published',
+          conditions: {
+            pages: [{ match: 'prefix', path: '/offers' }],
+            delaySeconds: 1,
+            scrollPercent: 0,
+            minPagesViewed: 1,
+            businessHours: null,
+          },
+        },
+      })
+    ).ok(),
+  ).toBe(true);
 
   site = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -183,4 +203,36 @@ test('the widget stays hidden on sites that are not verified or with an unknown 
   await page.goto('http://127.0.0.1:4200/bad');
   await page.waitForTimeout(1500);
   await expect(page.locator('[data-socialbot]')).toHaveCount(0);
+});
+
+test('proactive message: shows on matching page only, dismiss respects cooldown, click opens chat', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext();
+  const p = await ctx.newPage();
+  const prompt = p.getByRole('button', { name: /Questions about this week’s offers\?/ });
+  await p.goto('http://127.0.0.1:4200/');
+  await p.waitForTimeout(2500);
+  await expect(prompt).toHaveCount(0); // home page does not match
+
+  await p.goto('http://127.0.0.1:4200/offers/diwali');
+  await expect(prompt).toBeVisible({ timeout: 5000 });
+  await p.getByRole('button', { name: 'Dismiss message' }).click();
+  await expect(prompt).toHaveCount(0);
+  await p.reload();
+  await p.waitForTimeout(2500);
+  await expect(prompt).toHaveCount(0); // cooldown holds in this tab
+  await ctx.close();
+
+  const ctx2 = await browser.newContext();
+  const p2 = await ctx2.newPage();
+  await p2.goto('http://127.0.0.1:4200/offers');
+  const prompt2 = p2.getByRole('button', { name: /Questions about this week’s offers\?/ });
+  await expect(prompt2).toBeVisible({ timeout: 5000 });
+  await prompt2.click();
+  await expect(
+    p2.frameLocator('iframe[title="Chat with Meadow help"]').getByRole('heading', { name: 'Meadow help' }),
+  ).toBeVisible();
+  await expect(prompt2).toHaveCount(0);
+  await ctx2.close();
 });

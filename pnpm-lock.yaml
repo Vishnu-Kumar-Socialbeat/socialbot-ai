@@ -195,6 +195,10 @@ importers:
         version: 4.3.5
 
   apps/widget:
+    dependencies:
+      '@socialbot/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
     devDependencies:
       esbuild:
         specifier: 0.28.2

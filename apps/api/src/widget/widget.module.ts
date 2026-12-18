@@ -4,13 +4,16 @@ import { DomainsController } from '../domains/domains.controller.js';
 import { DomainsService } from '../domains/domains.service.js';
 import { NetworkDomainProbe } from '../domains/verifier.js';
 import { DOMAIN_PROBE, ENV } from '../infra/tokens.js';
+import { TriggersController } from './triggers.controller.js';
+import { TriggersService } from './triggers.service.js';
 import { WidgetController } from './widget.controller.js';
 import { WidgetService } from './widget.service.js';
 
 @Module({
-  controllers: [DomainsController, WidgetController],
+  controllers: [DomainsController, TriggersController, WidgetController],
   providers: [
     DomainsService,
+    TriggersService,
     WidgetService,
     {
       provide: DOMAIN_PROBE,

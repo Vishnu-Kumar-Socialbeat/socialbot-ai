@@ -140,3 +140,53 @@ export function stripSensitiveUrl(raw: string | undefined): string | undefined {
     return undefined;
   }
 }
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM');
+
+export const TriggerConditionsSchema = z.object({
+  pages: z
+    .array(
+      z.object({
+        match: z.enum(['exact', 'prefix']),
+        path: z
+          .string()
+          .trim()
+          .regex(/^\/[^\s?#]*$/, 'Paths start with / and have no query string')
+          .max(300),
+      }),
+    )
+    .max(20),
+  delaySeconds: z.coerce.number().int().min(0).max(600),
+  scrollPercent: z.coerce.number().int().min(0).max(100),
+  minPagesViewed: z.coerce.number().int().min(1).max(20),
+  businessHours: z
+    .object({
+      timezone: z.string().refine((tz) => {
+        try {
+          new Intl.DateTimeFormat('en', { timeZone: tz });
+          return true;
+        } catch {
+          return false;
+        }
+      }, 'Unknown time zone'),
+      days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      start: hhmm,
+      end: hhmm,
+    })
+    .refine((b) => b.start < b.end, { message: 'End time must be after start time', path: ['end'] })
+    .nullable(),
+});
+
+export const TriggerRuleRequest = z.object({
+  name: z.string().trim().min(2).max(80),
+  message: z.string().trim().min(2).max(200),
+  priority: z.coerce.number().int().min(1).max(1000).default(100),
+  cooldownSeconds: z.coerce
+    .number()
+    .int()
+    .min(300)
+    .max(30 * 86400)
+    .default(86400),
+  status: z.enum(['draft', 'published', 'disabled']).default('draft'),
+  conditions: TriggerConditionsSchema,
+});
